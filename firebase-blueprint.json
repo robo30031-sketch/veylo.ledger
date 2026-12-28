@@ -1,0 +1,175 @@
+{
+  "entities": {
+    "PersonalProfile": {
+      "title": "PersonalProfile",
+      "description": "Private owner profile for the Personal workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "language": { "type": "string", "enum": ["en", "kn"] },
+        "currency": { "type": "string", "maxLength": 10 },
+        "preferSimpleMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "language", "currency", "preferSimpleMode", "createdAt", "updatedAt"]
+    },
+    "PersonalTransaction": {
+      "title": "PersonalTransaction",
+      "description": "Income or expense record inside the Personal workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Bank", "Card"] },
+        "linkedBillId": { "type": "string", "maxLength": 128 },
+        "linkedRecurringId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "type", "amount", "category", "description", "date", "paymentMode", "createdAt", "updatedAt"]
+    },
+    "PersonalBudget": {
+      "title": "PersonalBudget",
+      "description": "Monthly spending limit per category in Personal workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "monthlyLimit": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "category", "monthlyLimit", "createdAt", "updatedAt"]
+    },
+    "PersonalGoal": {
+      "title": "PersonalGoal",
+      "description": "Savings goal with target amount and date in Personal workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "targetDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "targetAmount", "currentAmount", "targetDate", "createdAt", "updatedAt"]
+    },
+    "PersonalBill": {
+      "title": "PersonalBill",
+      "description": "Scheduled bill inside Personal workspace linked to at most one payment transaction.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "dueDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["upcoming", "paid"] },
+        "paymentTxId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "amount", "dueDate", "status", "createdAt", "updatedAt"]
+    },
+    "PersonalRecurring": {
+      "title": "PersonalRecurring",
+      "description": "Recurring income or expense template requiring user confirmation before posting.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
+        "nextDueDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Bank", "Card"] },
+        "active": { "type": "boolean" },
+        "lastPostedDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "type", "amount", "category", "frequency", "nextDueDate", "paymentMode", "active", "createdAt", "updatedAt"]
+    },
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Private owner profile for the Business workspace, isolated from Personal.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Kirana", "Clothing", "Services", "Wholesale", "Restaurant", "Other"] },
+        "level": { "type": "string", "enum": ["shop", "business", "enterprise"] },
+        "currency": { "type": "string", "maxLength": 10 },
+        "language": { "type": "string", "enum": ["en", "kn"] },
+        "phone": { "type": "string", "maxLength": 30 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "level", "currency", "language", "createdAt", "updatedAt"]
+    },
+    "BusinessRecord": {
+      "title": "BusinessRecord",
+      "description": "Owner-scoped business subcollection record (products, movements, customers, khata, suppliers, bills, invoices, expenses, locations, transfers, POs, staff, budgets, reconciliations, departments, approvals, auditLogs).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "createdAt", "updatedAt"]
+    },
+    "OrliMessage": {
+      "title": "OrliMessage",
+      "description": "Conversation entry inside a single workspace's Orli assistant history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspace": { "type": "string", "enum": ["personal", "business"] },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "source": { "type": "string", "enum": ["gemini", "ledger-assistant"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspace", "role", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/personalProfiles/{uid}": { "schema": { "$ref": "#/entities/PersonalProfile" }, "description": "Personal workspace root profile" },
+    "/personalProfiles/{uid}/transactions/{txId}": { "schema": { "$ref": "#/entities/PersonalTransaction" }, "description": "Personal income/expense transactions" },
+    "/personalProfiles/{uid}/budgets/{budgetId}": { "schema": { "$ref": "#/entities/PersonalBudget" }, "description": "Personal category budgets" },
+    "/personalProfiles/{uid}/goals/{goalId}": { "schema": { "$ref": "#/entities/PersonalGoal" }, "description": "Personal savings goals" },
+    "/personalProfiles/{uid}/bills/{billId}": { "schema": { "$ref": "#/entities/PersonalBill" }, "description": "Personal bills calendar" },
+    "/personalProfiles/{uid}/recurring/{recId}": { "schema": { "$ref": "#/entities/PersonalRecurring" }, "description": "Personal recurring templates" },
+    "/personalProfiles/{uid}/orliMessages/{msgId}": { "schema": { "$ref": "#/entities/OrliMessage" }, "description": "Personal Orli history" },
+    "/businessProfiles/{uid}": { "schema": { "$ref": "#/entities/BusinessProfile" }, "description": "Business workspace root profile" },
+    "/businessProfiles/{uid}/products/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Business product catalog" },
+    "/businessProfiles/{uid}/inventoryMovements/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Traceable inventory movements" },
+    "/businessProfiles/{uid}/customers/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Customer khata directory" },
+    "/businessProfiles/{uid}/khataEntries/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Customer credit sales and repayments" },
+    "/businessProfiles/{uid}/suppliers/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Supplier directory" },
+    "/businessProfiles/{uid}/supplierBills/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Supplier bills & partial payments" },
+    "/businessProfiles/{uid}/invoices/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Invoices & receipts" },
+    "/businessProfiles/{uid}/expenses/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Operating expenses" },
+    "/businessProfiles/{uid}/locations/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Business branches/locations" },
+    "/businessProfiles/{uid}/stockTransfers/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Stock transfers between locations" },
+    "/businessProfiles/{uid}/purchaseOrders/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Purchase orders" },
+    "/businessProfiles/{uid}/staff/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Staff directory and role labels" },
+    "/businessProfiles/{uid}/budgets/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Business location/category budgets" },
+    "/businessProfiles/{uid}/reconciliations/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Payment reconciliation entries" },
+    "/businessProfiles/{uid}/departments/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Enterprise departments / cost centers" },
+    "/businessProfiles/{uid}/approvals/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Expense/purchase approval requests" },
+    "/businessProfiles/{uid}/auditLogs/{docId}": { "schema": { "$ref": "#/entities/BusinessRecord" }, "description": "Immutable append-only audit log" },
+    "/businessProfiles/{uid}/orliMessages/{msgId}": { "schema": { "$ref": "#/entities/OrliMessage" }, "description": "Business Orli history" }
+  }
+}

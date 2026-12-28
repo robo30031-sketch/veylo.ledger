@@ -1,0 +1,620 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwnerPath(uid) {
+      return isVerified() && isValidId(uid) && request.auth.uid == uid;
+    }
+
+    function isOwnerList(uid) {
+      return isVerified() && request.auth.uid == uid && resource.data.ownerId == request.auth.uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key, minVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal);
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function hasValidOwnerCreate(uid) {
+      return incoming().ownerId == request.auth.uid
+        && incoming().ownerId == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+    }
+
+    function hasValidOwnerUpdate() {
+      return incoming().ownerId == existing().ownerId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+    }
+
+    function personalParentExists(uid) {
+      return exists(/databases/$(database)/documents/personalProfiles/$(uid));
+    }
+
+    function businessParentExists(uid) {
+      return exists(/databases/$(database)/documents/businessProfiles/$(uid));
+    }
+
+    // ---- Validation blueprints: Personal ----
+    function isValidPersonalProfile(data) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'language', 'currency', 'preferSimpleMode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'language', 'currency', 'preferSimpleMode', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.displayName, 1, 120)
+        && data.language in ['en', 'kn']
+        && isStr(data.currency, 3, 10)
+        && data.preferSimpleMode is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalTransaction(data) {
+      return data.keys().hasAll(['ownerId', 'type', 'amount', 'category', 'description', 'date', 'paymentMode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'type', 'amount', 'category', 'description', 'date', 'paymentMode', 'linkedBillId', 'linkedRecurringId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.type in ['income', 'expense']
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && isStr(data.category, 1, 60)
+        && isStr(data.description, 1, 200)
+        && isIsoDate(data.date)
+        && data.paymentMode in ['Cash', 'UPI', 'Bank', 'Card']
+        && isOptStr(data, 'linkedBillId', 128)
+        && isOptStr(data, 'linkedRecurringId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalBudget(data) {
+      return data.keys().hasAll(['ownerId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.category, 1, 60)
+        && data.monthlyLimit is number && data.monthlyLimit > 0 && data.monthlyLimit <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalGoal(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'targetAmount', 'currentAmount', 'targetDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'targetAmount', 'currentAmount', 'targetDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.name, 1, 100)
+        && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 1000000000
+        && data.currentAmount is number && data.currentAmount >= 0 && data.currentAmount <= 1000000000
+        && isIsoDate(data.targetDate)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalBill(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'category', 'amount', 'dueDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'category', 'amount', 'dueDate', 'status', 'paymentTxId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.title, 1, 120)
+        && isStr(data.category, 1, 60)
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && isIsoDate(data.dueDate)
+        && data.status in ['upcoming', 'paid']
+        && isOptStr(data, 'paymentTxId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalRecurring(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'type', 'amount', 'category', 'frequency', 'nextDueDate', 'paymentMode', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'type', 'amount', 'category', 'frequency', 'nextDueDate', 'paymentMode', 'active', 'lastPostedDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.title, 1, 120)
+        && data.type in ['income', 'expense']
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && isStr(data.category, 1, 60)
+        && data.frequency in ['daily', 'weekly', 'monthly']
+        && isIsoDate(data.nextDueDate)
+        && data.paymentMode in ['Cash', 'UPI', 'Bank', 'Card']
+        && data.active is bool
+        && isOptStr(data, 'lastPostedDate', 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrliMessage(data, expectedWorkspace) {
+      return data.keys().hasAll(['ownerId', 'workspace', 'role', 'text', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspace', 'role', 'text', 'source', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.workspace == expectedWorkspace
+        && data.role in ['user', 'assistant']
+        && isStr(data.text, 1, 4000)
+        && (!('source' in data) || data.source in ['gemini', 'ledger-assistant'])
+        && data.createdAt is timestamp;
+    }
+
+    // ---- Validation blueprints: Business ----
+    function isValidBusinessProfile(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'level', 'currency', 'language', 'phone', 'gstin', 'address', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'category', 'level', 'currency', 'language', 'phone', 'gstin', 'address', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.name, 1, 140)
+        && data.category in ['Kirana', 'Clothing', 'Services', 'Wholesale', 'Restaurant', 'Other']
+        && data.level in ['shop', 'business', 'enterprise']
+        && isStr(data.currency, 3, 10)
+        && data.language in ['en', 'kn']
+        && isStr(data.phone, 0, 30)
+        && isStr(data.gstin, 0, 20)
+        && isStr(data.address, 0, 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'unit', 'costPrice', 'sellingPrice', 'stock', 'reorderThreshold', 'locationId', 'department', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'sku', 'unit', 'costPrice', 'sellingPrice', 'stock', 'reorderThreshold', 'locationId', 'department', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isStr(data.name, 1, 120)
+        && isOptStr(data, 'sku', 60)
+        && isStr(data.unit, 1, 30)
+        && data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 100000000
+        && data.sellingPrice is number && data.sellingPrice >= 0 && data.sellingPrice <= 100000000
+        && data.stock is number && data.stock >= 0 && data.stock <= 10000000
+        && data.reorderThreshold is number && data.reorderThreshold >= 0 && data.reorderThreshold <= 10000000
+        && isStr(data.locationId, 1, 128)
+        && isStr(data.department, 1, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMovement(data) {
+      return data.keys().hasAll(['ownerId', 'productId', 'productName', 'type', 'quantityDelta', 'reason', 'date', 'locationId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'productId', 'productName', 'type', 'quantityDelta', 'reason', 'date', 'locationId', 'refId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isValidId(data.productId)
+        && isStr(data.productName, 1, 120)
+        && data.type in ['purchase', 'sale', 'return', 'adjustment', 'transfer_in', 'transfer_out']
+        && data.quantityDelta is number
+        && isStr(data.reason, 1, 200)
+        && isIsoDate(data.date)
+        && isStr(data.locationId, 1, 128)
+        && isOptStr(data, 'refId', 128)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'phone', 'area', 'outstandingDue', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'phone', 'area', 'outstandingDue', 'dueDate', 'lastActivityDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isStr(data.name, 1, 120)
+        && isStr(data.phone, 0, 30)
+        && isStr(data.area, 0, 120)
+        && data.outstandingDue is number && data.outstandingDue >= 0 && data.outstandingDue <= 1000000000
+        && isOptStr(data, 'dueDate', 20)
+        && isOptStr(data, 'lastActivityDate', 20)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidKhataEntry(data) {
+      return data.keys().hasAll(['ownerId', 'customerId', 'customerName', 'type', 'amount', 'paymentMode', 'date', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'customerId', 'customerName', 'type', 'amount', 'paymentMode', 'date', 'note', 'invoiceId', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isValidId(data.customerId)
+        && isStr(data.customerName, 1, 120)
+        && data.type in ['credit', 'repayment']
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && data.paymentMode in ['Cash', 'UPI', 'Bank', 'Credit']
+        && isIsoDate(data.date)
+        && isStr(data.note, 0, 200)
+        && isOptStr(data, 'invoiceId', 128)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'phone', 'category', 'address', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'phone', 'category', 'address', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isStr(data.name, 1, 140)
+        && isStr(data.phone, 0, 30)
+        && isStr(data.category, 1, 80)
+        && isStr(data.address, 0, 240)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierBill(data) {
+      return data.keys().hasAll(['ownerId', 'supplierId', 'supplierName', 'referenceNo', 'category', 'totalAmount', 'paidAmount', 'dueDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'supplierId', 'supplierName', 'referenceNo', 'category', 'totalAmount', 'paidAmount', 'dueDate', 'status', 'locationId', 'department', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isStr(data.supplierId, 1, 128)
+        && isStr(data.supplierName, 1, 140)
+        && isStr(data.referenceNo, 1, 60)
+        && isStr(data.category, 1, 80)
+        && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 1000000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount
+        && isIsoDate(data.dueDate)
+        && data.status in ['unpaid', 'partial', 'paid']
+        && isOptStr(data, 'locationId', 128)
+        && isOptStr(data, 'department', 80)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['ownerId', 'invoiceNumber', 'customerName', 'date', 'dueDate', 'subtotal', 'discount', 'totalAmount', 'paidAmount', 'cogsTotal', 'hasCompleteCost', 'status', 'paymentMode', 'lineItems', 'locationId', 'department', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'invoiceNumber', 'customerId', 'customerName', 'customerPhone', 'date', 'dueDate', 'subtotal', 'discount', 'totalAmount', 'paidAmount', 'cogsTotal', 'hasCompleteCost', 'status', 'paymentMode', 'lineItems', 'locationId', 'department', 'reconciled', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isStr(data.invoiceNumber, 1, 40)
+        && isOptStr(data, 'customerId', 128)
+        && isStr(data.customerName, 1, 140)
+        && isOptStr(data, 'customerPhone', 30)
+        && isIsoDate(data.date)
+        && isIsoDate(data.dueDate)
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 1000000000
+        && data.discount is number && data.discount >= 0 && data.discount <= data.subtotal
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount
+        && data.cogsTotal is number && data.cogsTotal >= 0 && data.cogsTotal <= 1000000000
+        && data.hasCompleteCost is bool
+        && data.status in ['draft', 'issued', 'partial', 'paid']
+        && data.paymentMode in ['Cash', 'UPI', 'Bank', 'Credit']
+        && data.lineItems is list && data.lineItems.size() <= 50
+        && (data.lineItems.size() == 0 || data.lineItems[0] is map)
+        && isStr(data.locationId, 1, 128)
+        && isStr(data.department, 1, 80)
+        && (!('reconciled' in data) || data.reconciled is bool)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['ownerId', 'category', 'description', 'amount', 'date', 'paymentMode', 'locationId', 'department', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'category', 'description', 'amount', 'date', 'paymentMode', 'locationId', 'department', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isStr(data.category, 1, 80)
+        && isStr(data.description, 1, 200)
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && isIsoDate(data.date)
+        && data.paymentMode in ['Cash', 'UPI', 'Bank', 'Card']
+        && isStr(data.locationId, 1, 128)
+        && isStr(data.department, 1, 80)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidGenericBusinessDoc(data) {
+      return data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptStr(data, 'name', 140)
+        && isOptStr(data, 'title', 140)
+        && isOptStr(data, 'note', 300)
+        && isOptStr(data, 'status', 40)
+        && isOptNum(data, 'amount', 0)
+        && isOptNum(data, 'quantity', 0)
+        && isOptNum(data, 'monthlyLimit', 0);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['ownerId', 'actorName', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'actorName', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isStr(data.actorName, 1, 120)
+        && isStr(data.action, 1, 60)
+        && isStr(data.entityType, 1, 60)
+        && isStr(data.entityId, 1, 128)
+        && isStr(data.summary, 1, 300)
+        && data.createdAt is timestamp;
+    }
+
+    // ---- Personal workspace rules (strictly isolated) ----
+    match /personalProfiles/{uid} {
+      allow get: if isOwnerPath(uid);
+      allow list: if false;
+      allow create: if isOwnerPath(uid) && isValidPersonalProfile(incoming()) && hasValidOwnerCreate(uid);
+      allow update: if isOwnerPath(uid) && isValidPersonalProfile(incoming()) && hasValidOwnerUpdate()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'language', 'currency', 'preferSimpleMode', 'updatedAt']);
+      allow delete: if isOwnerPath(uid);
+
+      match /transactions/{txId} {
+        allow get: if isOwnerPath(uid) && isValidId(txId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(txId) && isValidPersonalTransaction(incoming()) && hasValidOwnerCreate(uid) && personalParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(txId) && isValidPersonalTransaction(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'category', 'description', 'date', 'paymentMode', 'linkedBillId', 'linkedRecurringId', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(txId);
+      }
+
+      match /budgets/{budgetId} {
+        allow get: if isOwnerPath(uid) && isValidId(budgetId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(budgetId) && isValidPersonalBudget(incoming()) && hasValidOwnerCreate(uid) && personalParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(budgetId) && isValidPersonalBudget(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'monthlyLimit', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(budgetId);
+      }
+
+      match /goals/{goalId} {
+        allow get: if isOwnerPath(uid) && isValidId(goalId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(goalId) && isValidPersonalGoal(incoming()) && hasValidOwnerCreate(uid) && personalParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(goalId) && isValidPersonalGoal(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'targetAmount', 'currentAmount', 'targetDate', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(goalId);
+      }
+
+      match /bills/{billId} {
+        allow get: if isOwnerPath(uid) && isValidId(billId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(billId) && isValidPersonalBill(incoming()) && hasValidOwnerCreate(uid) && personalParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(billId) && isValidPersonalBill(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'dueDate', 'status', 'paymentTxId', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(billId);
+      }
+
+      match /recurring/{recId} {
+        allow get: if isOwnerPath(uid) && isValidId(recId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(recId) && isValidPersonalRecurring(incoming()) && hasValidOwnerCreate(uid) && personalParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(recId) && isValidPersonalRecurring(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'amount', 'category', 'frequency', 'nextDueDate', 'paymentMode', 'active', 'lastPostedDate', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(recId);
+      }
+
+      match /orliMessages/{msgId} {
+        allow get: if isOwnerPath(uid) && isValidId(msgId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(msgId) && isValidOrliMessage(incoming(), 'personal')
+          && incoming().ownerId == uid && incoming().createdAt == request.time && personalParentExists(uid);
+        allow update: if false;
+        allow delete: if isOwnerPath(uid) && isValidId(msgId);
+      }
+    }
+
+    // ---- Business workspace rules (strictly isolated from Personal) ----
+    match /businessProfiles/{uid} {
+      allow get: if isOwnerPath(uid);
+      allow list: if false;
+      allow create: if isOwnerPath(uid) && isValidBusinessProfile(incoming()) && hasValidOwnerCreate(uid);
+      allow update: if isOwnerPath(uid) && isValidBusinessProfile(incoming()) && hasValidOwnerUpdate()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'level', 'currency', 'language', 'phone', 'gstin', 'address', 'updatedAt']);
+      allow delete: if isOwnerPath(uid);
+
+      match /products/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidProduct(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidProduct(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sku', 'unit', 'costPrice', 'sellingPrice', 'stock', 'reorderThreshold', 'locationId', 'department', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /inventoryMovements/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidMovement(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if false;
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /customers/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidCustomer(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidCustomer(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'area', 'outstandingDue', 'dueDate', 'lastActivityDate', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /khataEntries/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidKhataEntry(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if false;
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /suppliers/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidSupplier(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidSupplier(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'category', 'address', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /supplierBills/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidSupplierBill(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidSupplierBill(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'dueDate', 'referenceNo', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /invoices/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidInvoice(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidInvoice(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAmount', 'dueDate', 'reconciled', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /expenses/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidExpense(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidExpense(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'description', 'amount', 'date', 'paymentMode', 'locationId', 'department', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /locations/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'name', 'address', 'manager', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'name', 'address', 'manager', 'createdAt', 'updatedAt']);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'manager', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /stockTransfers/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'productId', 'productName', 'fromLocationId', 'toLocationId', 'quantity', 'date', 'note', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'productId', 'productName', 'fromLocationId', 'toLocationId', 'quantity', 'date', 'note', 'createdAt', 'updatedAt']);
+        allow update: if false;
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /purchaseOrders/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'poNumber', 'supplierName', 'productId', 'productName', 'quantity', 'unitCost', 'totalAmount', 'status', 'date', 'locationId', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'poNumber', 'supplierName', 'productId', 'productName', 'quantity', 'unitCost', 'totalAmount', 'status', 'date', 'locationId', 'createdAt', 'updatedAt'])
+          && incoming().status in ['draft', 'ordered', 'received']
+          && incoming().quantity is number && incoming().quantity > 0
+          && incoming().unitCost is number && incoming().unitCost >= 0
+          && incoming().totalAmount is number && incoming().totalAmount >= 0
+          && isIsoDate(incoming().date);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerUpdate()
+          && existing().status != 'received'
+          && incoming().status in ['draft', 'ordered', 'received']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /staff/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'name', 'role', 'locationId', 'permissions', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'name', 'role', 'locationId', 'permissions', 'createdAt', 'updatedAt'])
+          && isStr(incoming().role, 1, 40)
+          && incoming().permissions is list && incoming().permissions.size() <= 10
+          && (incoming().permissions.size() == 0 || incoming().permissions[0] is string);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerUpdate()
+          && isStr(incoming().role, 1, 40)
+          && incoming().permissions is list && incoming().permissions.size() <= 10
+          && (incoming().permissions.size() == 0 || incoming().permissions[0] is string)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'locationId', 'permissions', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /budgets/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'category', 'locationId', 'monthlyLimit', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'category', 'locationId', 'monthlyLimit', 'createdAt', 'updatedAt']);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'locationId', 'monthlyLimit', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /reconciliations/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'date', 'reference', 'amount', 'paymentMode', 'status', 'matchedInvoiceId', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'date', 'reference', 'amount', 'paymentMode', 'status', 'matchedInvoiceId', 'createdAt', 'updatedAt'])
+          && incoming().status in ['matched', 'unmatched']
+          && isIsoDate(incoming().date)
+          && incoming().amount is number && incoming().amount > 0;
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerUpdate()
+          && incoming().status in ['matched', 'unmatched']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matchedInvoiceId', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /departments/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'name', 'code', 'head', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'name', 'code', 'head', 'createdAt', 'updatedAt']);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerUpdate()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'head', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /approvals/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerCreate(uid) && businessParentExists(uid)
+          && incoming().keys().hasAll(['ownerId', 'title', 'category', 'amount', 'requestedBy', 'department', 'status', 'date', 'decisionNote', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'title', 'category', 'amount', 'requestedBy', 'department', 'status', 'date', 'decisionNote', 'decidedAt', 'createdAt', 'updatedAt'])
+          && incoming().status == 'pending'
+          && incoming().amount is number && incoming().amount > 0
+          && isIsoDate(incoming().date);
+        allow update: if isOwnerPath(uid) && isValidId(docId) && isValidGenericBusinessDoc(incoming()) && hasValidOwnerUpdate()
+          && existing().status == 'pending'
+          && incoming().status in ['approved', 'rejected']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decisionNote', 'decidedAt', 'updatedAt']);
+        allow delete: if isOwnerPath(uid) && isValidId(docId);
+      }
+
+      match /auditLogs/{docId} {
+        allow get: if isOwnerPath(uid) && isValidId(docId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(docId) && isValidAuditLog(incoming())
+          && incoming().ownerId == uid && incoming().createdAt == request.time && businessParentExists(uid);
+        allow update, delete: if false;
+      }
+
+      match /orliMessages/{msgId} {
+        allow get: if isOwnerPath(uid) && isValidId(msgId);
+        allow list: if isOwnerList(uid);
+        allow create: if isOwnerPath(uid) && isValidId(msgId) && isValidOrliMessage(incoming(), 'business')
+          && incoming().ownerId == uid && incoming().createdAt == request.time && businessParentExists(uid);
+        allow update: if false;
+        allow delete: if isOwnerPath(uid) && isValidId(msgId);
+      }
+    }
+  }
+}

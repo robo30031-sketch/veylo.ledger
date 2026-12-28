@@ -1,0 +1,6 @@
+{
+  "name": "VELYO.LEDGER",
+  "description": "One ledger. Every scale. Inclusive personal and business financial management with Orli, an AI assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
