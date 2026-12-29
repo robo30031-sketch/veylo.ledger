@@ -1,3 +1,5 @@
+import { getLanguageMeta } from '../i18n/languages';
+
 export function formatINR(amount: number, showSign = false): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   const rounded = Math.round(safe);
@@ -55,24 +57,60 @@ export function daysBetweenIso(fromIso: string, toIso: string): number {
   return Math.round((toMs - fromMs) / 86400000);
 }
 
-export function formatShortDate(isoDate: string, locale: 'en' | 'kn' = 'en'): string {
-  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
-  return new Intl.DateTimeFormat(locale === 'kn' ? 'kn-IN' : 'en-IN', {
-    day: 'numeric',
-    month: 'short',
-  }).format(dt);
+
+export function formatLocaleNumber(amount: number, languageCode = 'en', maxFractionDigits = 0): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const locale = getLanguageMeta(languageCode).locale;
+  try {
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: maxFractionDigits }).format(safe);
+  } catch {
+    return new Intl.NumberFormat('en-IN', { maximumFractionDigits: maxFractionDigits }).format(safe);
+  }
 }
 
-export function formatMonthYear(isoDate: string, locale: 'en' | 'kn' = 'en'): string {
+export function formatCurrency(amount: number, currency = 'INR', languageCode = 'en'): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  if (currency === 'INR') return formatINR(safe);
+  const locale = getLanguageMeta(languageCode).locale;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 0,
+    }).format(safe);
+  } catch {
+    return `${currency} ${Math.round(safe).toLocaleString('en-US')}`;
+  }
+}
+
+export function formatShortDate(isoDate: string, locale = 'en'): string {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
-  return new Intl.DateTimeFormat(locale === 'kn' ? 'kn-IN' : 'en-IN', {
-    month: 'long',
-    year: 'numeric',
-  }).format(dt);
+  const bcp47 = getLanguageMeta(locale).locale;
+  try {
+    return new Intl.DateTimeFormat(bcp47, {
+      day: 'numeric',
+      month: 'short',
+    }).format(dt);
+  } catch {
+    return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(dt);
+  }
+}
+
+export function formatMonthYear(isoDate: string, locale = 'en'): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const bcp47 = getLanguageMeta(locale).locale;
+  try {
+    return new Intl.DateTimeFormat(bcp47, {
+      month: 'long',
+      year: 'numeric',
+    }).format(dt);
+  } catch {
+    return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(dt);
+  }
 }
 
 export function clampPercentage(value: number): number {

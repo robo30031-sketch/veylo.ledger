@@ -1,0 +1,123 @@
+export interface AppText {
+  // Brand & Hero
+  tagline: string;
+  heroSupport: string;
+  heroEyebrow: string;
+  footerIsolationNote: string;
+  personalEyebrow: string;
+  businessEyebrow: string;
+  personalHighlights: string;
+  businessHighlights: string;
+  // Common navigation & controls
+  backToEntry: string;
+  logOut: string;
+  switchThemeLight: string;
+  switchThemeDark: string;
+  personal: string;
+  business: string;
+  personalDesc: string;
+  businessDesc: string;
+  enterPersonal: string;
+  enterBusiness: string;
+  chooseLevelTitle: string;
+  chooseLevelSubtitle: string;
+  smallShop: string;
+  smallShopDesc: string;
+  mediumBusiness: string;
+  mediumBusinessDesc: string;
+  largeEnterprise: string;
+  largeEnterpriseDesc: string;
+  selectedLabel: string;
+  selectScaleLabel: string;
+  // Auth & Validation
+  signInTitle: string;
+  signUp: string;
+  logIn: string;
+  continueWithGoogle: string;
+  orDivider: string;
+  resetPassword: string;
+  forgotPassword: string;
+  backToLogin: string;
+  sendResetLink: string;
+  emailLabel: string;
+  passwordLabel: string;
+  confirmPasswordLabel: string;
+  passwordPlaceholder: string;
+  showPassword: string;
+  hidePassword: string;
+  errEnterEmail: string;
+  errResetSent: string;
+  errPasswordLength: string;
+  errPasswordMismatch: string;
+  errDisplayNameRequired: string;
+  errBusinessNameRequired: string;
+  // Setup & Settings
+  personalSetupTitle: string;
+  businessSetupTitle: string;
+  businessSetupSubtitle: string;
+  displayNameLabel: string;
+  languageLabel: string;
+  currencyLabel: string;
+  simpleModeToggleLabel: string;
+  createPersonalBtn: string;
+  createBusinessBtn: string;
+  settingsTitle: string;
+  saveChanges: string;
+  // Orli & Actions
+  askOrli: string;
+  orliSubtitlePersonal: string;
+  orliSubtitleBusiness: string;
+  orliPlaceholder: string;
+  simpleMode: string;
+  fullDashboard: string;
+  moneyReceived: string;
+  moneySpent: string;
+  deleteWorkspace: string;
+  emptyLedgerNote: string;
+  noRecordsYet: string;
+  // Language Selector
+  selectLanguage: string;
+  searchLanguagePlaceholder: string;
+  recentlyUsed: string;
+  allLanguages: string;
+  fullTranslationLabel: string;
+  englishFallbackLabel: string;
+  languageSavedToast: string;
+  noLanguagesFound: string;
+  // Date ranges
+  dateRange7d: string;
+  dateRange30d: string;
+  dateRange90d: string;
+  dateRangeAll: string;
+  // Personal nav
+  pDashboard: string;
+  pTransactions: string;
+  pBudgets: string;
+  pGoals: string;
+  pBills: string;
+  pRecurring: string;
+  pReports: string;
+  pPlanner: string;
+  // Business nav
+  bDashboard: string;
+  bPos: string;
+  bProducts: string;
+  bMovements: string;
+  bKhata: string;
+  bSuppliers: string;
+  bBills: string;
+  bInvoices: string;
+  bExpenses: string;
+  bReports: string;
+  bLocations: string;
+  bTransfers: string;
+  bPurchaseOrders: string;
+  bStaff: string;
+  bBudgets: string;
+  bReconciliation: string;
+  bDepartments: string;
+  bApprovals: string;
+  bConsolidated: string;
+  bAudit: string;
+  bScenarios: string;
+}

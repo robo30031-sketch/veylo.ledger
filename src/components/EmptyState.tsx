@@ -18,27 +18,27 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onAction,
   accent = 'cobalt',
 }) => {
-  const iconWrap =
+  const accentText =
     accent === 'emerald'
-      ? 'bg-[#ecfdf5] text-[#046c4e]'
-      : 'bg-[#eff6ff] text-[#2563eb]';
+      ? 'text-[#046C4E] dark:text-[#18D39E]'
+      : 'text-[#2453D6] dark:text-[#4D7CFF]';
   const btnCls =
     accent === 'emerald'
-      ? 'bg-[#046c4e] hover:bg-[#03543f]'
-      : 'bg-[#2563eb] hover:bg-[#1d4ed8]';
+      ? 'bg-[#046C4E] text-white hover:bg-[#03543D] dark:bg-[#18D39E] dark:text-[#060A12] dark:hover:bg-[#3ee0b2]'
+      : 'bg-[#2453D6] text-white hover:bg-[#1d44b4] dark:bg-[#4D7CFF] dark:text-white dark:hover:bg-[#6690ff]';
 
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#d4d0c7] bg-white px-6 py-10 text-center">
-      <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${iconWrap}`}>
-        <Icon className="h-5 w-5" />
+    <div className="aether-plane-soft flex flex-col items-center justify-center rounded-sm px-6 py-12 text-center">
+      <div className={`flex h-10 w-10 items-center justify-center border border-[var(--aether-line-strong)] ${accentText}`}>
+        <Icon className="h-4 w-4" />
       </div>
-      <h3 className="mt-3 text-sm font-semibold text-[#0d1b2a]">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">{description}</p>
+      <h3 className="mt-4 font-display text-base font-semibold text-[var(--aether-ink)]">{title}</h3>
+      <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[var(--aether-muted)]">{description}</p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className={`mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors ${btnCls}`}
+          className={`aether-press mt-5 inline-flex min-h-[40px] items-center gap-1.5 rounded-sm px-4 py-2 text-xs font-semibold ${btnCls}`}
         >
           <Plus className="h-3.5 w-3.5" />
           {actionLabel}

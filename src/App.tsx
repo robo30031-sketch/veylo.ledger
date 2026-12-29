@@ -9,7 +9,13 @@ import {
   Language,
   PersonalProfile,
 } from './types/models';
-import { appText } from './i18n/appText';
+import {
+  getAppText,
+  getLanguageMeta,
+  isValidLanguageCode,
+  LANGUAGE_STORAGE_KEY,
+  pushRecentLanguage,
+} from './i18n/appText';
 import {
   deletePersonalWorkspaceAll,
   getPersonalProfile,
@@ -27,6 +33,7 @@ import {
 import { AuthEntryFlow, EntryScreen } from './components/AuthEntryFlow';
 import { PersonalApp, PersonalSection } from './components/PersonalApp';
 import { BusinessApp, BusinessSection } from './components/BusinessApp';
+import { AetherBrandMark } from './components/AetherMotion';
 
 const VALID_PERSONAL_SECTIONS: PersonalSection[] = [
   'dashboard',
@@ -100,13 +107,13 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-[#faf9f6] p-6 text-[#0d1b2a]">
-          <div className="w-full max-w-md rounded-2xl border border-[#e6e3dc] bg-white p-6 text-center shadow-sm">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-red-50 text-red-600">
+        <div className="flex min-h-screen items-center justify-center bg-[var(--aether-bg)] p-6 text-[var(--aether-ink)]">
+          <div className="aether-plane w-full max-w-md rounded-sm p-6 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center border border-red-500/30 text-red-600 dark:text-red-400">
               <AlertCircle className="h-5 w-5" />
             </div>
-            <h1 className="mt-3 font-display text-lg font-bold">Something went wrong</h1>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">{this.state.message}</p>
+            <h1 className="mt-4 text-lg font-bold tracking-[-0.02em]">Something went wrong</h1>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--aether-muted)]">{this.state.message}</p>
             <div className="mt-5 flex justify-center gap-2">
               <button
                 type="button"
@@ -114,14 +121,14 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
                   this.setState({ hasError: false, message: '' });
                   window.location.href = '/';
                 }}
-                className="min-h-[40px] rounded-lg bg-[#0d1b2a] px-4 text-xs font-semibold text-white"
+                className="aether-press min-h-[40px] rounded-sm bg-[#2453D6] px-4 text-xs font-semibold text-white dark:bg-[#4D7CFF]"
               >
                 Return to entry page
               </button>
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="min-h-[40px] rounded-lg border border-[#e6e3dc] px-4 text-xs font-semibold text-slate-700"
+                className="aether-press min-h-[40px] rounded-sm border border-[var(--aether-line-strong)] px-4 text-xs font-semibold text-[var(--aether-ink)]"
               >
                 Reload
               </button>
@@ -136,12 +143,24 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
 
 function getInitialLanguage(): Language {
   try {
-    const saved = window.localStorage.getItem('velyo_ui_lang');
-    if (saved === 'kn' || saved === 'en') return saved;
+    const saved =
+      window.localStorage.getItem(LANGUAGE_STORAGE_KEY) ||
+      window.localStorage.getItem('velyo_ui_lang');
+    if (saved && isValidLanguageCode(saved)) return saved;
   } catch {
     // Ignore storage errors
   }
   return 'en';
+}
+
+function getInitialTheme(): 'dark' | 'light' {
+  try {
+    const saved = window.localStorage.getItem('velyo_theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dark';
 }
 
 function getInitialLevel(): BusinessLevel {
@@ -187,6 +206,7 @@ const EMPTY_BUSINESS: BusinessWorkspaceSnapshot = {
 function VelyoLedgerRoot() {
   const [pathname, setPathname] = useState<string>(() => window.location.pathname || '/');
   const [language, setLanguage] = useState<Language>(getInitialLanguage);
+  const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
   const [selectedBusinessLevel, setSelectedBusinessLevel] = useState<BusinessLevel>(getInitialLevel);
 
   const [onlineStatus, setOnlineStatus] = useState<{ online: boolean; message?: string }>({ online: true });
@@ -205,7 +225,7 @@ function VelyoLedgerRoot() {
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
-  const t = appText[language];
+  const t = getAppText(language);
 
   const navigate = useCallback((nextPath: string, replace = false) => {
     const clean = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
@@ -252,16 +272,35 @@ function VelyoLedgerRoot() {
     return () => unsub();
   }, []);
 
-  const toggleLanguage = useCallback(() => {
-    setLanguage((prev) => {
-      const next: Language = prev === 'en' ? 'kn' : 'en';
-      try {
-        window.localStorage.setItem('velyo_ui_lang', next);
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      window.localStorage.setItem('velyo_theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  useEffect(() => {
+    const meta = getLanguageMeta(language);
+    document.documentElement.lang = meta.locale;
+    document.documentElement.dir = meta.dir;
+  }, [language]);
+
+  const handleChangeLanguage = useCallback((nextCode: string) => {
+    if (!isValidLanguageCode(nextCode)) return;
+    setLanguage(nextCode);
+    pushRecentLanguage(nextCode);
+    try {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextCode);
+      window.localStorage.setItem('velyo_ui_lang', nextCode);
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
 
   const handleSelectBusinessLevel = useCallback((level: BusinessLevel) => {
@@ -502,9 +541,9 @@ function VelyoLedgerRoot() {
 
   const renderOfflineBanner = () =>
     !onlineStatus.online ? (
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-[#fffbeb] px-4 py-2 text-xs text-amber-900">
+      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-amber-300/60 bg-[#fffbeb] px-4 py-2 text-xs text-amber-900 dark:border-[#FFBD66]/25 dark:bg-[#FFBD66]/10 dark:text-[#FFBD66]">
         <div className="flex items-center gap-2">
-          <WifiOff className="h-3.5 w-3.5 text-amber-600" />
+          <WifiOff className="h-3.5 w-3.5 text-amber-600 dark:text-[#FFBD66]" />
           <span>{onlineStatus.message || 'Database appears offline. Changes cannot be synced right now.'}</span>
         </div>
         <button
@@ -519,24 +558,27 @@ function VelyoLedgerRoot() {
 
   if (!authReady && (isProtectedPersonal || isProtectedBusiness || isPersonalAuth || isBusinessAuth)) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#faf9f6] text-[#0d1b2a]">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2563eb]" />
-        <p className="mt-3 text-xs font-medium text-slate-500">Checking session...</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--aether-bg)] text-[var(--aether-ink)]">
+        <AetherBrandMark accent={isProtectedBusiness || isBusinessAuth ? 'business' : 'personal'} />
+        <div className="mt-5 flex items-center gap-2 text-xs font-medium text-[var(--aether-muted)]">
+          <Loader2 className="h-4 w-4 animate-spin text-[#4D7CFF]" />
+          <span>Checking session...</span>
+        </div>
       </div>
     );
   }
 
   if (workspaceError && (isProtectedPersonal || isProtectedBusiness)) {
     return (
-      <div className="min-h-screen bg-[#faf9f6]">
+      <div className="min-h-screen bg-[var(--aether-bg)]">
         {renderOfflineBanner()}
         <div className="flex min-h-[85vh] items-center justify-center p-6">
-          <div className="w-full max-w-md rounded-2xl border border-[#e6e3dc] bg-white p-6 text-center shadow-sm">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-red-50 text-red-600">
+          <div className="aether-plane w-full max-w-md rounded-sm p-6 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center border border-red-500/30 text-red-600 dark:text-red-400">
               <AlertCircle className="h-5 w-5" />
             </div>
-            <h1 className="mt-3 font-display text-lg font-bold text-[#0d1b2a]">Unable to load workspace</h1>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">{workspaceError}</p>
+            <h1 className="mt-4 text-lg font-bold tracking-[-0.02em] text-[var(--aether-ink)]">Unable to load workspace</h1>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--aether-muted)]">{workspaceError}</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <button
                 type="button"
@@ -549,21 +591,21 @@ function VelyoLedgerRoot() {
                     setBusinessLoadedUid(null);
                   }
                 }}
-                className="min-h-[40px] rounded-lg bg-[#0d1b2a] px-4 text-xs font-semibold text-white"
+                className="aether-press min-h-[40px] rounded-sm bg-[#2453D6] px-4 text-xs font-semibold text-white dark:bg-[#4D7CFF]"
               >
                 Retry
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/', true)}
-                className="min-h-[40px] rounded-lg border border-[#e6e3dc] px-4 text-xs font-semibold text-slate-700"
+                className="aether-press min-h-[40px] rounded-sm border border-[var(--aether-line-strong)] px-4 text-xs font-semibold text-[var(--aether-ink)]"
               >
                 {t.backToEntry}
               </button>
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="min-h-[40px] rounded-lg border border-[#e6e3dc] px-4 text-xs font-semibold text-slate-700"
+                className="aether-press min-h-[40px] rounded-sm border border-[var(--aether-line-strong)] px-4 text-xs font-semibold text-[var(--aether-ink)]"
               >
                 {t.logOut}
               </button>
@@ -588,18 +630,20 @@ function VelyoLedgerRoot() {
   const entryScreen = resolveEntryScreen();
   if (entryScreen) {
     return (
-      <div className="min-h-screen bg-[#faf9f6]">
+      <div className="min-h-screen bg-[var(--aether-bg)]">
         {renderOfflineBanner()}
         <AuthEntryFlow
           screen={entryScreen}
           language={language}
+          theme={theme}
           t={t}
           selectedBusinessLevel={selectedBusinessLevel}
           defaultDisplayName={user?.displayName || ''}
           authErrorExternal={workspaceError || undefined}
           onNavigate={navigate}
           onSelectBusinessLevel={handleSelectBusinessLevel}
-          onToggleLanguage={toggleLanguage}
+          onChangeLanguage={handleChangeLanguage}
+          onToggleTheme={toggleTheme}
           onCompletePersonalSetup={handleCompletePersonalSetup}
           onCompleteBusinessSetup={handleCompleteBusinessSetup}
           onRetryConnection={() => void checkConnection()}
@@ -612,9 +656,12 @@ function VelyoLedgerRoot() {
   if (isProtectedPersonal) {
     if (!user || loadingWorkspace || personalLoadedUid !== user.uid || !personalProfile) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#faf9f6] text-[#0d1b2a]">
-          <Loader2 className="h-6 w-6 animate-spin text-[#2563eb]" />
-          <p className="mt-3 text-xs font-medium text-slate-500">Loading your Personal workspace...</p>
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--aether-bg)] text-[var(--aether-ink)]">
+          <AetherBrandMark accent="personal" />
+          <div className="mt-5 flex items-center gap-2 text-xs font-medium text-[var(--aether-muted)]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#4D7CFF]" />
+            <span>Loading your Personal workspace...</span>
+          </div>
         </div>
       );
     }
@@ -625,12 +672,13 @@ function VelyoLedgerRoot() {
       : 'dashboard';
 
     return (
-      <div className="min-h-screen bg-[#faf9f6]">
+      <div className="min-h-screen bg-[var(--aether-bg)]">
         {renderOfflineBanner()}
         <PersonalApp
           uid={user.uid}
           profile={personalProfile}
           language={language}
+          theme={theme}
           t={t}
           section={section}
           transactions={personalData.transactions}
@@ -641,7 +689,8 @@ function VelyoLedgerRoot() {
           orliMessages={personalData.orliMessages}
           onNavigateSection={(s) => navigate(`/personal/${s}`)}
           onRefresh={() => refreshPersonal(user.uid)}
-          onToggleLanguage={toggleLanguage}
+          onChangeLanguage={handleChangeLanguage}
+          onToggleTheme={toggleTheme}
           onBackToEntry={() => navigate('/')}
           onLogout={handleLogout}
           onDeleteWorkspace={handleDeletePersonalWorkspace}
@@ -654,9 +703,12 @@ function VelyoLedgerRoot() {
   if (isProtectedBusiness) {
     if (!user || loadingWorkspace || businessLoadedUid !== user.uid || !businessProfile) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#faf9f6] text-[#0d1b2a]">
-          <Loader2 className="h-6 w-6 animate-spin text-[#046c4e]" />
-          <p className="mt-3 text-xs font-medium text-slate-500">Loading your Business workspace...</p>
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--aether-bg)] text-[var(--aether-ink)]">
+          <AetherBrandMark accent="business" />
+          <div className="mt-5 flex items-center gap-2 text-xs font-medium text-[var(--aether-muted)]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#18D39E]" />
+            <span>Loading your Business workspace...</span>
+          </div>
         </div>
       );
     }
@@ -667,12 +719,13 @@ function VelyoLedgerRoot() {
       : 'dashboard';
 
     return (
-      <div className="min-h-screen bg-[#faf9f6]">
+      <div className="min-h-screen bg-[var(--aether-bg)]">
         {renderOfflineBanner()}
         <BusinessApp
           uid={user.uid}
           profile={businessProfile}
           language={language}
+          theme={theme}
           t={t}
           section={section}
           products={businessData.products}
@@ -695,7 +748,8 @@ function VelyoLedgerRoot() {
           orliMessages={businessData.orliMessages}
           onNavigateSection={(s) => navigate(`/business/${s}`)}
           onRefresh={() => refreshBusiness(user.uid)}
-          onToggleLanguage={toggleLanguage}
+          onChangeLanguage={handleChangeLanguage}
+          onToggleTheme={toggleTheme}
           onBackToEntry={() => navigate('/')}
           onLogout={handleLogout}
           onDeleteWorkspace={handleDeleteBusinessWorkspace}
@@ -706,17 +760,19 @@ function VelyoLedgerRoot() {
 
   // Fallback unknown route -> Entry page
   return (
-    <div className="min-h-screen bg-[#faf9f6]">
+    <div className="min-h-screen bg-[var(--aether-bg)]">
       {renderOfflineBanner()}
       <AuthEntryFlow
         screen="entry"
         language={language}
+        theme={theme}
         t={t}
         selectedBusinessLevel={selectedBusinessLevel}
         defaultDisplayName={user?.displayName || ''}
         onNavigate={navigate}
         onSelectBusinessLevel={handleSelectBusinessLevel}
-        onToggleLanguage={toggleLanguage}
+        onChangeLanguage={handleChangeLanguage}
+        onToggleTheme={toggleTheme}
         onCompletePersonalSetup={handleCompletePersonalSetup}
         onCompleteBusinessSetup={handleCompleteBusinessSetup}
         onRetryConnection={() => void checkConnection()}

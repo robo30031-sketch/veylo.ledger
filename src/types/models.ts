@@ -1,4 +1,4 @@
-export type Language = 'en' | 'kn';
+export type Language = string;
 export type DateRangeKey = '7d' | '30d' | '90d' | 'all';
 export type PaymentModePersonal = 'Cash' | 'UPI' | 'Bank' | 'Card';
 export type PaymentModeBusiness = 'Cash' | 'UPI' | 'Bank' | 'Credit';

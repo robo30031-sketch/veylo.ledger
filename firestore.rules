@@ -81,7 +81,7 @@ service cloud.firestore {
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && isStr(data.displayName, 1, 120)
-        && data.language in ['en', 'kn']
+        && data.language is string && data.language.size() >= 2 && data.language.size() <= 16
         && isStr(data.currency, 3, 10)
         && data.preferSimpleMode is bool
         && data.createdAt is timestamp
@@ -184,7 +184,7 @@ service cloud.firestore {
         && data.category in ['Kirana', 'Clothing', 'Services', 'Wholesale', 'Restaurant', 'Other']
         && data.level in ['shop', 'business', 'enterprise']
         && isStr(data.currency, 3, 10)
-        && data.language in ['en', 'kn']
+        && data.language is string && data.language.size() >= 2 && data.language.size() <= 16
         && isStr(data.phone, 0, 30)
         && isStr(data.gstin, 0, 20)
         && isStr(data.address, 0, 240)

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Loader2, Send, X } from 'lucide-react';
 import {
   Language,
   OrliMessage,
@@ -7,6 +7,7 @@ import {
   OrliResponsePayload,
 } from '../types/models';
 import { formatINR } from '../utils/format';
+import { AetherOrliSymbol } from './AetherOrliSymbol';
 
 interface OrliDrawerProps {
   open: boolean;
@@ -24,6 +25,11 @@ interface OrliDrawerProps {
   onConfirmProposal: (entry: OrliProposedEntry) => Promise<void>;
 }
 
+/**
+ * Orli — Aether Intelligence Workspace.
+ * Spatial architectural side surface with structured explanation panels,
+ * expandable supporting numbers, and truthful confirmation controls.
+ */
 export const OrliDrawer: React.FC<OrliDrawerProps> = ({
   open,
   workspace,
@@ -43,8 +49,10 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
   const [loading, setLoading] = useState(false);
   const [liveAvailable, setLiveAvailable] = useState<boolean | null>(null);
   const [payloads, setPayloads] = useState<Record<string, OrliResponsePayload>>({});
+  const [expandedDetail, setExpandedDetail] = useState<Record<string, boolean>>({});
   const [pendingProposalKey, setPendingProposalKey] = useState<string | null>(null);
   const [proposalState, setProposalState] = useState<Record<string, 'saved' | 'dismissed'>>({});
+  const [proposalError, setProposalError] = useState<string>('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -70,6 +78,7 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
     const question = raw.trim();
     if (!question || loading) return;
     setInput('');
+    setProposalError('');
     setLoading(true);
     try {
       await onPersistMessage('user', question);
@@ -104,12 +113,11 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
       payload = onLocalFallback(question);
     }
 
-    const key = `${question}_${Date.now()}`;
-    setPayloads((prev) => ({ ...prev, [payload.answer]: payload, [key]: payload }));
+    setPayloads((prev) => ({ ...prev, [payload.answer]: payload }));
     try {
       await onPersistMessage('assistant', payload.answer, source);
     } catch {
-      // Ignore persist error cleanly
+      // Keep UI responsive
     }
     setLoading(false);
   };
@@ -125,21 +133,32 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
 
   if (!open) return null;
 
-  const accent = workspace === 'business' ? 'bg-[#046c4e] hover:bg-[#03543f]' : 'bg-[#2563eb] hover:bg-[#1d4ed8]';
-  const accentText = workspace === 'business' ? 'text-[#046c4e]' : 'text-[#2563eb]';
+  const isBiz = workspace === 'business';
+  const accentBtn = isBiz
+    ? 'bg-[#046C4E] text-white hover:bg-[#03543D] dark:bg-[#18D39E] dark:text-[#060A12] dark:hover:bg-[#3ee0b2]'
+    : 'bg-[#2453D6] text-white hover:bg-[#1d44b4] dark:bg-[#4D7CFF] dark:text-white dark:hover:bg-[#6690ff]';
+  const accentText = isBiz
+    ? 'text-[#046C4E] dark:text-[#18D39E]'
+    : 'text-[#2453D6] dark:text-[#4D7CFF]';
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Orli assistant">
-      <div className="fixed inset-0 bg-[#0d1b2a]/40 backdrop-blur-[1px]" onClick={onClose} />
-      <aside className="relative z-10 flex h-full w-full flex-col bg-white shadow-2xl sm:max-w-md">
-        <div className="flex items-center justify-between border-b border-[#e6e3dc] px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className={`flex h-9 w-9 items-center justify-center rounded-xl text-white ${workspace === 'business' ? 'bg-[#046c4e]' : 'bg-[#2563eb]'}`}>
-              <Sparkles className="h-4 w-4" />
-            </div>
+    <div
+      className="fixed inset-0 z-50 flex justify-end print:hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Orli intelligence workspace"
+    >
+      <div className="fixed inset-0 bg-[#060A12]/65" onClick={onClose} aria-hidden="true" />
+      <aside className="aether-plane-float aether-route-in relative z-10 flex h-full w-full flex-col sm:max-w-[460px]">
+        {/* Header with breathing abstract Orli symbol */}
+        <div className="aether-hairline-b flex items-center justify-between px-6 py-5">
+          <div className="flex items-center gap-3.5">
+            <AetherOrliSymbol accent={workspace} size={36} active={loading} />
             <div>
-              <h2 className="font-display text-sm font-bold text-[#0d1b2a]">Orli</h2>
-              <p className={`text-[11px] font-semibold ${accentText}`}>
+              <h2 className="text-base font-semibold tracking-[-0.02em] text-[var(--aether-ink)]">
+                Orli
+              </h2>
+              <p className="text-[11px] text-[var(--aether-muted)]">
                 {workspaceLabel} · {liveAvailable ? 'Gemini AI' : 'Ledger assistant'}
               </p>
             </div>
@@ -148,150 +167,207 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Orli"
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-[#0d1b2a]"
+            className="flex h-9 w-9 items-center justify-center rounded-sm border border-[var(--aether-line)] text-[var(--aether-muted)] transition-colors hover:border-[var(--aether-line-strong)] hover:text-[var(--aether-ink)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {messages.length === 0 && (
-            <div className="space-y-3 rounded-xl bg-[#faf9f6] p-4">
-              <p className="text-xs leading-relaxed text-slate-600">
-                Orli only sees records in <strong>{workspaceLabel}</strong>. It separates recorded facts from estimates and never claims to move real money.
-              </p>
-              <div className="space-y-1.5">
-                {suggestions.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => void askQuestion(s)}
-                    className="block w-full rounded-lg border border-[#e6e3dc] bg-white px-3 py-2 text-left text-xs font-medium text-[#0d1b2a] hover:bg-slate-50"
-                  >
-                    {s}
-                  </button>
-                ))}
+        {/* Structured Intelligence Feed (no generic rounded chat bubbles) */}
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          {messages.length === 0 ? (
+            <div className="space-y-6">
+              <div>
+                <p className={`text-xs font-medium ${accentText}`}>Scoped intelligence</p>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--aether-muted)]">
+                  Ask questions about <span className="font-medium text-[var(--aether-ink)]">{workspaceLabel}</span>.
+                  Recorded figures stay separated from calculated estimates, and Orli waits for your confirmation before saving any entry.
+                </p>
               </div>
+              <div className="border-t border-[var(--aether-line)] pt-4">
+                <p className="mb-2 text-[11px] font-medium text-[var(--aether-muted)]">
+                  Suggested prompts
+                </p>
+                <div className="divide-y divide-[var(--aether-line)] border-b border-[var(--aether-line)]">
+                  {suggestions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => void askQuestion(s)}
+                      className="group flex w-full items-center justify-between gap-3 py-3 text-left text-[13px] font-medium text-[var(--aether-ink)] transition-colors hover:opacity-80"
+                    >
+                      <span>{s}</span>
+                      <ArrowUpRight className={`h-4 w-4 shrink-0 ${accentText} opacity-60 transition-opacity group-hover:opacity-100`} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--aether-line)]">
+              {messages.map((m, idx) => {
+                const p = m.role === 'assistant' ? payloads[m.text] : undefined;
+                const pKey = `${m.id}_${idx}`;
+                const pStatus = proposalState[pKey];
+                const hasBreakdown = Boolean(p && (p.facts.length > 0 || p.estimates.length > 0));
+                const showDetails = expandedDetail[pKey] ?? true;
+
+                if (m.role === 'user') {
+                  return (
+                    <div key={m.id || idx} className="py-4">
+                      <p className="text-[11px] font-medium text-[var(--aether-muted)]">You</p>
+                      <p className="mt-1 font-display text-[15px] font-medium text-[var(--aether-ink)]">
+                        {m.text}
+                      </p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div key={m.id || idx} className="space-y-3 py-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[11px] font-semibold ${accentText}`}>Orli</span>
+                      {m.source && (
+                        <span className="text-[11px] text-[var(--aether-muted)]">
+                          {m.source === 'gemini' ? 'Gemini AI' : 'Ledger-based'}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-[13px] leading-relaxed text-[var(--aether-ink)]">{m.text}</p>
+
+                    {hasBreakdown && p && (
+                      <div className="border-t border-[var(--aether-line)] pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedDetail((prev) => ({ ...prev, [pKey]: !showDetails }))
+                          }
+                          aria-expanded={showDetails}
+                          className="flex w-full items-center justify-between py-1 text-[11px] font-medium text-[var(--aether-muted)] hover:text-[var(--aether-ink)]"
+                        >
+                          <span>Supporting figures &amp; basis</span>
+                          {showDetails ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                        </button>
+
+                        {showDetails && (
+                          <div className="mt-2 space-y-3">
+                            {p.facts.length > 0 && (
+                              <div className="bg-[var(--aether-surface-soft)] px-3.5 py-2.5">
+                                <p className="mb-1.5 text-[11px] font-medium text-[var(--aether-muted)]">
+                                  Recorded facts
+                                </p>
+                                <dl className="space-y-1">
+                                  {p.facts.map((f, i) => (
+                                    <div key={i} className="flex justify-between gap-3 text-xs">
+                                      <dt className="text-[var(--aether-muted)]">{f.label}</dt>
+                                      <dd className="font-mono font-bold tabular-nums text-[var(--aether-ink)]">
+                                        {f.value}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              </div>
+                            )}
+
+                            {p.estimates.length > 0 && (
+                              <div className="border border-[var(--aether-line)] px-3.5 py-2.5">
+                                <p className="mb-1.5 text-[11px] font-medium text-[#B45309] dark:text-[#F5A623]">
+                                  Calculated estimates
+                                </p>
+                                <div className="space-y-2">
+                                  {p.estimates.map((e, i) => (
+                                    <div key={i} className="text-xs">
+                                      <div className="flex justify-between gap-3 font-medium text-[var(--aether-ink)]">
+                                        <span>{e.label}</span>
+                                        <span className="font-mono tabular-nums">{e.value}</span>
+                                      </div>
+                                      <p className="mt-0.5 text-[11px] text-[var(--aether-muted)]">
+                                        Basis: {e.basis}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {p && p.proposedEntry?.hasProposal && (
+                      <div className="border border-[var(--aether-line-strong)] bg-[var(--aether-surface-soft)] p-4">
+                        <p className="text-xs font-semibold text-[var(--aether-ink)]">
+                          Review proposed entry
+                        </p>
+                        <p className="mt-1 font-mono text-xs text-[var(--aether-muted)]">
+                          {p.proposedEntry.type} · {formatINR(p.proposedEntry.amount || 0)} · {p.proposedEntry.category} · {p.proposedEntry.date}
+                        </p>
+                        {proposalError && (
+                          <p role="alert" className="mt-2 text-xs font-medium text-[var(--aether-danger)]">
+                            {proposalError}
+                          </p>
+                        )}
+                        {pStatus === 'saved' ? (
+                          <p className={`mt-3 inline-flex items-center gap-1.5 text-xs font-semibold ${accentText}`}>
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Saved to {workspaceLabel}
+                          </p>
+                        ) : pStatus === 'dismissed' ? (
+                          <p className="mt-3 text-xs text-[var(--aether-muted)]">Dismissed</p>
+                        ) : (
+                          <div className="mt-3 flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={pendingProposalKey === pKey}
+                              onClick={async () => {
+                                setProposalError('');
+                                setPendingProposalKey(pKey);
+                                try {
+                                  await onConfirmProposal(p.proposedEntry);
+                                  setProposalState((s) => ({ ...s, [pKey]: 'saved' }));
+                                } catch (err) {
+                                  setProposalError(err instanceof Error ? err.message : 'Unable to save entry.');
+                                } finally {
+                                  setPendingProposalKey(null);
+                                }
+                              }}
+                              className={`aether-press min-h-[36px] rounded-sm px-3.5 text-xs font-semibold disabled:opacity-50 ${accentBtn}`}
+                            >
+                              {pendingProposalKey === pKey ? 'Saving...' : 'Confirm & save'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setProposalState((s) => ({ ...s, [pKey]: 'dismissed' }))}
+                              className="min-h-[36px] rounded-sm border border-[var(--aether-line-strong)] px-3.5 text-xs font-medium text-[var(--aether-muted)] hover:text-[var(--aether-ink)]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
-          {messages.map((m, idx) => {
-            const p = m.role === 'assistant' ? payloads[m.text] : undefined;
-            const pKey = `${m.id}_${idx}`;
-            const pStatus = proposalState[pKey];
-            return (
-              <div
-                key={m.id || idx}
-                className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
-              >
-                <div
-                  className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                    m.role === 'user'
-                      ? `${workspace === 'business' ? 'bg-[#046c4e]' : 'bg-[#2563eb]'} text-white`
-                      : 'border border-[#e6e3dc] bg-[#faf9f6] text-[#0d1b2a]'
-                  }`}
-                >
-                  <p>{m.text}</p>
-
-                  {p && p.facts.length > 0 && (
-                    <div className="mt-2.5 border-t border-[#e6e3dc] pt-2">
-                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Recorded facts
-                      </p>
-                      <dl className="space-y-0.5">
-                        {p.facts.map((f, i) => (
-                          <div key={i} className="flex justify-between gap-2 text-[11px]">
-                            <dt className="text-slate-600">{f.label}</dt>
-                            <dd className="font-mono font-semibold tabular-nums">{f.value}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </div>
-                  )}
-
-                  {p && p.estimates.length > 0 && (
-                    <div className="mt-2.5 border-t border-[#e6e3dc] pt-2">
-                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700">
-                        Estimates
-                      </p>
-                      {p.estimates.map((e, i) => (
-                        <div key={i} className="text-[11px]">
-                          <div className="flex justify-between gap-2 font-semibold">
-                            <span>{e.label}</span>
-                            <span className="font-mono tabular-nums">{e.value}</span>
-                          </div>
-                          <p className="text-[10px] text-slate-500">Basis: {e.basis}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {p && p.proposedEntry?.hasProposal && (
-                    <div className="mt-3 rounded-lg border border-[#dbeafe] bg-white p-3">
-                      <p className="text-[11px] font-semibold text-[#0d1b2a]">Confirm entry to save</p>
-                      <p className="mt-1 text-[11px] text-slate-600">
-                        {p.proposedEntry.type} · {formatINR(p.proposedEntry.amount || 0)} · {p.proposedEntry.category} · {p.proposedEntry.date}
-                      </p>
-                      {pStatus === 'saved' ? (
-                        <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669]">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Saved to {workspaceLabel}
-                        </p>
-                      ) : pStatus === 'dismissed' ? (
-                        <p className="mt-2 text-[11px] text-slate-400">Dismissed</p>
-                      ) : (
-                        <div className="mt-2 flex gap-2">
-                          <button
-                            type="button"
-                            disabled={pendingProposalKey === pKey}
-                            onClick={async () => {
-                              setPendingProposalKey(pKey);
-                              try {
-                                await onConfirmProposal(p.proposedEntry);
-                                setProposalState((s) => ({ ...s, [pKey]: 'saved' }));
-                              } finally {
-                                setPendingProposalKey(null);
-                              }
-                            }}
-                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold text-white ${accent}`}
-                          >
-                            Confirm &amp; save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setProposalState((s) => ({ ...s, [pKey]: 'dismissed' }))}
-                            className="rounded-md border border-[#e6e3dc] px-2.5 py-1 text-[11px] font-medium text-slate-600"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-                {m.role === 'assistant' && m.source && (
-                  <span className="mt-1 text-[10px] text-slate-400">
-                    {m.source === 'gemini' ? 'Powered by Gemini' : 'Ledger-based assistant'}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-
           {loading && (
-            <div className="inline-flex items-center gap-2 rounded-xl bg-[#faf9f6] px-3 py-2 text-xs text-slate-500">
+            <div className="flex items-center gap-2.5 border-t border-[var(--aether-line)] py-4 text-xs text-[var(--aether-muted)]">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Checking {workspaceLabel} records...
+              <span>Analyzing {workspaceLabel} records...</span>
             </div>
           )}
           <div ref={scrollRef} />
         </div>
 
+        {/* Minimal architectural prompt composer */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void askQuestion(input);
           }}
-          className="border-t border-[#e6e3dc] p-4"
+          className="aether-hairline-t p-5"
         >
           <div className="flex items-center gap-2">
             <input
@@ -299,13 +375,13 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={`Ask about ${workspaceLabel}...`}
-              className="min-h-[42px] flex-1 rounded-lg border border-[#e6e3dc] px-3 text-xs focus:border-[#2563eb] focus:outline-none"
+              className="min-h-[44px] flex-1 rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface-soft)] px-3.5 text-sm text-[var(--aether-ink)] placeholder:text-[var(--aether-muted)] focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading || !input.trim()}
               aria-label="Send message to Orli"
-              className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg text-white disabled:opacity-40 ${accent}`}
+              className={`aether-press flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-sm disabled:opacity-40 ${accentBtn}`}
             >
               <Send className="h-4 w-4" />
             </button>

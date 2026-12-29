@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, X } from 'lucide-react';
 import { BusinessProfile, Invoice } from '../types/models';
 import { formatINR, formatShortDate } from '../utils/format';
+import { TwinPathMark } from './TwinPathMark';
 
 interface BusinessReceiptProps {
   invoice: Invoice | null;
@@ -26,7 +27,10 @@ export const BusinessReceipt: React.FC<BusinessReceiptProps> = ({ invoice, profi
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="mt-4 text-center">
+        <div className="mt-4 flex flex-col items-center text-center">
+          <div className="mb-2 text-[#0d1b2a]">
+            <TwinPathMark variant="monochrome" size={22} />
+          </div>
           <h3 className="font-display text-lg font-bold text-[#0d1b2a]">{profile.name}</h3>
           {profile.address && <p className="mt-0.5 text-xs text-slate-500">{profile.address}</p>}
           <p className="mt-0.5 text-xs text-slate-500">

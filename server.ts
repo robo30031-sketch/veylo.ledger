@@ -42,7 +42,7 @@ interface ChatTurn {
 interface OrliChatRequestBody {
   workspace: 'personal' | 'business';
   question: string;
-  language?: 'en' | 'kn';
+  language?: string;
   history?: ChatTurn[];
   contextSummary: Record<string, unknown>;
 }
@@ -127,7 +127,8 @@ app.post('/api/orli/chat', async (req, res) => {
   }
 
   const safeQuestion = body.question.trim().slice(0, 800);
-  const language = body.language === 'kn' ? 'kn' : 'en';
+  const rawLang = typeof body.language === 'string' ? body.language.trim().slice(0, 16) : 'en';
+  const language = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,4})?$/.test(rawLang) ? rawLang : 'en';
   const safeHistory = Array.isArray(body.history)
     ? body.history
         .slice(-6)
@@ -139,9 +140,9 @@ app.post('/api/orli/chat', async (req, res) => {
   const systemInstruction = [
     'You are Orli, the calm, precise financial assistant inside VELYO.LEDGER.',
     `Active workspace: ${body.workspace}.`,
-    language === 'kn'
-      ? 'Respond in clear, natural Kannada (with Indian rupee ₹ formatting and English proper nouns only where needed for business/account names).'
-      : 'Respond in clear, plain English using Indian rupees (₹) and Indian number formatting (e.g., ₹1,24,500).',
+    language === 'en'
+      ? 'Respond in clear, plain English using Indian rupees (₹) and Indian number formatting (e.g., ₹1,24,500).'
+      : `Respond in clear, natural language matching BCP 47 code "${language}" (keeping proper nouns, business names, and currency figures accurate).`,
     'Strict truthfulness rules:',
     '- Use ONLY the numbers present in the provided ledger context JSON. Do not invent transactions, balances, or supplier bills.',
     '- Separate exact recorded FACTS from calculated ESTIMATES (label assumptions clearly in basis).',

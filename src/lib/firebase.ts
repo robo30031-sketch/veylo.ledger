@@ -90,7 +90,7 @@ export function makeDocId(prefix: string): string {
   return `${safePrefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-export function toFriendlyAuthError(error: unknown, language: 'en' | 'kn' = 'en'): string {
+export function toFriendlyAuthError(error: unknown, language = 'en'): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '')

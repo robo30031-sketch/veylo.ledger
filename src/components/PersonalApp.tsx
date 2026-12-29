@@ -1,40 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
-  ArrowLeft,
   ArrowUpRight,
   CalendarClock,
-  ChevronLeft,
-  ChevronRight,
+  CheckCircle2,
   Download,
-  Globe,
-  LayoutDashboard,
   ListOrdered,
-  LogOut,
-  Menu,
+  Moon,
   Pause,
   Pencil,
-  PieChart,
+  PieChart as PieChartIcon,
   Play,
   Plus,
   Repeat,
   Search,
-  Sparkles,
+  Sun,
   Target,
   Trash2,
-  TrendingUp,
-  Wallet,
   X,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import {
   DateRangeKey,
   Language,
@@ -48,7 +32,8 @@ import {
   PersonalRecurring,
   PersonalTransaction,
 } from '../types/models';
-import { AppText } from '../i18n/appText';
+import { AppText, getLanguageMeta } from '../i18n/appText';
+import { LanguageSelector } from './LanguageSelector';
 import {
   buildSafeCsv,
   computeCategoryBreakdown,
@@ -60,7 +45,12 @@ import {
   getPreviousPeriodDates,
 } from '../utils/calculations';
 import { answerPersonalOrliLocal, buildPersonalOrliContext } from '../utils/orliIsolated';
-import { formatINR, formatINRCompact, formatShortDate, todayIso } from '../utils/format';
+import {
+  buildPersonalInsights,
+  computePersonalPulse,
+  getRotatedGreeting,
+} from '../utils/nexusInsights';
+import { daysBetweenIso, formatINR, formatShortDate, todayIso } from '../utils/format';
 import {
   addPersonalBill,
   addPersonalGoal,
@@ -81,6 +71,20 @@ import {
 import { EmptyState } from './EmptyState';
 import { OrliDrawer } from './OrliDrawer';
 import { ConfirmModal } from './ConfirmModal';
+import { AnimatedNumber } from './AnimatedNumber';
+import { CommandCenter, CommandItem } from './CommandCenter';
+import { GuidedTourModal, TourStep } from './GuidedTourModal';
+import { AetherAwaken, MagneticButton } from './AetherMotion';
+import { AetherOrliSymbol } from './AetherOrliSymbol';
+import { AetherSpatialRail, RailGlyphs, SpatialNavItem } from './AetherSpatialRail';
+import {
+  AetherCommitmentTimeline,
+  AetherFinancialPulse,
+  AetherFlowStreams,
+  AetherGoalStructures,
+  AetherRadialMap,
+  CommitmentItem,
+} from './AetherVisualizations';
 
 export type PersonalSection =
   | 'dashboard'
@@ -97,6 +101,7 @@ interface PersonalAppProps {
   uid: string;
   profile: PersonalProfile;
   language: Language;
+  theme: 'dark' | 'light';
   t: AppText;
   section: PersonalSection;
   transactions: PersonalTransaction[];
@@ -107,18 +112,31 @@ interface PersonalAppProps {
   orliMessages: OrliMessage[];
   onNavigateSection: (s: PersonalSection) => void;
   onRefresh: () => Promise<void>;
-  onToggleLanguage: () => void;
+  onChangeLanguage: (code: string) => void;
+  onToggleTheme: () => void;
   onBackToEntry: () => void;
   onLogout: () => Promise<void>;
   onDeleteWorkspace: () => Promise<void>;
 }
 
-const PERSONAL_CATEGORIES = ['Groceries', 'Housing', 'Transport', 'Utilities', 'Health', 'Education', 'Family', 'Income', 'Daily Earnings', 'Other'];
+const PERSONAL_CATEGORIES = [
+  'Groceries',
+  'Housing',
+  'Transport',
+  'Utilities',
+  'Health',
+  'Education',
+  'Family',
+  'Income',
+  'Daily Earnings',
+  'Other',
+];
 
 export const PersonalApp: React.FC<PersonalAppProps> = ({
   uid,
   profile,
   language,
+  theme,
   t,
   section,
   transactions,
@@ -129,17 +147,20 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
   orliMessages,
   onNavigateSection,
   onRefresh,
-  onToggleLanguage,
+  onChangeLanguage,
+  onToggleTheme,
   onBackToEntry,
   onLogout,
   onDeleteWorkspace,
 }) => {
   const refDate = todayIso();
+  const isDark = theme === 'dark';
   const [dateRange, setDateRange] = useState<DateRangeKey>('30d');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [orliOpen, setOrliOpen] = useState(false);
   const [orliPreset, setOrliPreset] = useState<string | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -190,6 +211,25 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
   const [confirmRecPost, setConfirmRecPost] = useState<PersonalRecurring | null>(null);
   const [confirmDeleteWs, setConfirmDeleteWs] = useState(false);
 
+  // Global Ctrl+K / Cmd+K shortcut for Command Center
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3000);
+  };
+
   const summary = useMemo(
     () => computePersonalSummary({ transactions, goals, bills, recurring, range: dateRange, referenceDate: refDate }),
     [transactions, goals, bills, recurring, dateRange, refDate]
@@ -217,6 +257,83 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
       expenses: prev.filter((x) => x.type === 'expense').reduce((s, x) => s + x.amount, 0),
     };
   }, [transactions, dateRange, refDate]);
+
+  const pulseData = useMemo(
+    () =>
+      computePersonalPulse({
+        income: summary.income,
+        expenses: summary.expenses,
+        goalSaved: summary.goalSaved,
+        cashBalance: summary.totalCashBalance,
+      }),
+    [summary.income, summary.expenses, summary.goalSaved, summary.totalCashBalance]
+  );
+
+  const insights = useMemo(
+    () =>
+      buildPersonalInsights({
+        income: summary.income,
+        expenses: summary.expenses,
+        prevIncome: prevPeriodSummary.income,
+        prevExpenses: prevPeriodSummary.expenses,
+        budgetUsage,
+        bills,
+        goals,
+        referenceDate: refDate,
+      }),
+    [summary.income, summary.expenses, prevPeriodSummary, budgetUsage, bills, goals, refDate]
+  );
+
+  const hasPersonalData = transactions.length > 0 || bills.length > 0 || goals.length > 0 || budgets.length > 0;
+  const greeting = useMemo(
+    () => getRotatedGreeting(profile.displayName, 'personal', language, hasPersonalData),
+    [profile.displayName, language, hasPersonalData]
+  );
+
+  const upcomingCommitments = useMemo<CommitmentItem[]>(() => {
+    const list: CommitmentItem[] = [];
+    for (const b of bills) {
+      if (b.status !== 'upcoming') continue;
+      const days = daysBetweenIso(refDate, b.dueDate);
+      list.push({
+        id: `bill-${b.id}`,
+        title: b.title,
+        subtitle: b.category,
+        dateLabel: days < 0 ? `Overdue ${Math.abs(days)}d` : days === 0 ? 'Due today' : formatShortDate(b.dueDate, language),
+        amountLabel: formatINR(b.amount),
+        urgent: days <= 5,
+        actionLabel: 'Mark paid',
+        onAction: () => {
+          void runAction(() => markPersonalBillPaidAtomic(uid, b, 'UPI').then(() => undefined), 'Bill marked paid');
+        },
+        details: [
+          { label: 'Category', value: b.category },
+          { label: 'Due', value: b.dueDate },
+          { label: 'Amount', value: formatINR(b.amount) },
+        ],
+      });
+    }
+    for (const r of recurring) {
+      if (!r.active) continue;
+      list.push({
+        id: `rec-${r.id}`,
+        title: r.title,
+        subtitle: `${r.frequency} · ${r.category}`,
+        dateLabel: formatShortDate(r.nextDueDate, language),
+        amountLabel: `${r.type === 'income' ? '+' : '-'}${formatINR(r.amount)}`,
+        urgent: r.type === 'expense' && daysBetweenIso(refDate, r.nextDueDate) <= 3,
+        actionLabel: 'Post entry',
+        onAction: () => setConfirmRecPost(r),
+        details: [
+          { label: 'Cadence', value: r.frequency },
+          { label: 'Mode', value: r.paymentMode },
+          { label: 'Next date', value: r.nextDueDate },
+        ],
+      });
+    }
+    return list.slice(0, 8);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bills, recurring, refDate, language, uid]);
 
   const filteredTx = useMemo(() => {
     const q = txSearch.trim().toLowerCase();
@@ -267,13 +384,14 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
     setTxModalOpen(true);
   };
 
-  const runAction = async (fn: () => Promise<void>) => {
+  const runAction = async (fn: () => Promise<void>, successMessage?: string) => {
     if (busy) return;
     setActionError('');
     setBusy(true);
     try {
       await fn();
       await onRefresh();
+      if (successMessage) showToast(successMessage);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to save changes. Please retry.');
     } finally {
@@ -313,7 +431,7 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
         });
       }
       setTxModalOpen(false);
-    });
+    }, editingTx ? 'Transaction updated' : 'Entry saved to Personal ledger');
   };
 
   const handleExportCsv = () => {
@@ -322,363 +440,584 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
       filteredTx.map((tx) => [tx.date, tx.type, tx.category, tx.description, tx.paymentMode, tx.amount])
     );
     downloadCsvFile(`velyo-personal-${refDate}.csv`, csv);
+    showToast('CSV exported');
   };
 
-  const navItems: Array<{ id: PersonalSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'dashboard', label: t.pDashboard, icon: LayoutDashboard },
-    { id: 'transactions', label: t.pTransactions, icon: ListOrdered },
-    { id: 'budgets', label: t.pBudgets, icon: PieChart },
-    { id: 'goals', label: t.pGoals, icon: Target },
-    { id: 'bills', label: t.pBills, icon: CalendarClock },
-    { id: 'recurring', label: t.pRecurring, icon: Repeat },
-    { id: 'reports', label: t.pReports, icon: TrendingUp },
-    { id: 'planner', label: t.pPlanner, icon: Wallet },
+  const spatialItems: SpatialNavItem[] = useMemo(
+    () => [
+      { id: 'dashboard', label: t.pDashboard, description: 'Balance, streams, and commitments', group: 'Overview', symbol: <RailGlyphs.Horizon /> },
+      { id: 'transactions', label: t.pTransactions, description: 'Searchable income & expense ledger', group: 'Overview', symbol: <RailGlyphs.Ledger /> },
+      { id: 'budgets', label: t.pBudgets, description: 'Monthly limits per category', group: 'Planning', symbol: <RailGlyphs.Bands /> },
+      { id: 'goals', label: t.pGoals, description: 'Target-based savings structures', group: 'Planning', symbol: <RailGlyphs.Steps /> },
+      {
+        id: 'bills',
+        label: t.pBills,
+        description: 'Scheduled obligations and payments',
+        group: 'Planning',
+        symbol: <RailGlyphs.Orbit />,
+        badgeCount: bills.filter((b) => b.status === 'upcoming').length,
+      },
+      { id: 'recurring', label: t.pRecurring, description: 'Repeating salary, rent, and plans', group: 'Planning', symbol: <RailGlyphs.Flow /> },
+      { id: 'reports', label: t.pReports, description: 'Period comparisons and CSV export', group: 'Insights', symbol: <RailGlyphs.Pulse /> },
+      { id: 'planner', label: t.pPlanner, description: '30-day forward cash projection', group: 'Insights', symbol: <RailGlyphs.Compass /> },
+    ],
+    [t, bills]
+  );
+
+  const commandItems = useMemo<CommandItem[]>(
+    () => [
+      ...spatialItems.map((it) => ({
+        id: `nav-${it.id}`,
+        group: 'Destinations',
+        label: it.label,
+        subtitle: it.description,
+        onSelect: () => onNavigateSection(it.id as PersonalSection),
+      })),
+      {
+        id: 'act-income',
+        group: 'Quick actions',
+        label: t.moneyReceived,
+        subtitle: 'Record new income',
+        onSelect: () => openNewTx('income', 'Daily Earnings'),
+      },
+      {
+        id: 'act-expense',
+        group: 'Quick actions',
+        label: t.moneySpent,
+        subtitle: 'Record new expense',
+        onSelect: () => openNewTx('expense', 'Groceries'),
+      },
+      {
+        id: 'act-simple',
+        group: 'Modes',
+        label: section === 'simple' ? t.fullDashboard : t.simpleMode,
+        onSelect: () => onNavigateSection(section === 'simple' ? 'dashboard' : 'simple'),
+      },
+      {
+        id: 'act-export',
+        group: 'Reports',
+        label: 'Export transactions CSV',
+        onSelect: handleExportCsv,
+      },
+      ...transactions.slice(0, 12).map((tx) => ({
+        id: `tx-${tx.id}`,
+        group: 'Transactions',
+        label: tx.description,
+        subtitle: `${tx.category} · ${formatINR(tx.amount)}`,
+        keywords: `${tx.category} ${tx.paymentMode} ${tx.date}`,
+        onSelect: () => {
+          setTxSearch(tx.description);
+          onNavigateSection('transactions');
+        },
+      })),
+      ...goals.map((g) => ({
+        id: `goal-${g.id}`,
+        group: 'Savings goals',
+        label: g.name,
+        subtitle: `${formatINR(g.currentAmount)} of ${formatINR(g.targetAmount)}`,
+        onSelect: () => onNavigateSection('goals'),
+      })),
+      ...bills.map((b) => ({
+        id: `bill-${b.id}`,
+        group: 'Bills',
+        label: b.title,
+        subtitle: `${formatINR(b.amount)} · ${b.status}`,
+        onSelect: () => onNavigateSection('bills'),
+      })),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spatialItems, transactions, goals, bills, section, t]
+  );
+
+  const tourSteps: TourStep[] = [
+    {
+      title: 'Spatial navigation rail',
+      description: 'Hover or click the slim left rail to reveal every Personal view with its description. Press Ctrl+K / ⌘K anytime to jump directly.',
+      actionLabel: 'Open ledger',
+      onAction: () => onNavigateSection('transactions'),
+    },
+    {
+      title: 'Living financial streams',
+      description: 'Your dashboard stays strictly at ₹0 until you record real entries. Once added, your income and expense streams flow dynamically from your saved records.',
+      actionLabel: 'Add income',
+      onAction: () => openNewTx('income', 'Daily Earnings'),
+    },
+    {
+      title: 'Orli intelligence workspace',
+      description: 'Click the geometric Orli symbol in the header or rail to ask questions about your Personal records. Orli always asks before saving any entry.',
+      actionLabel: 'Open Orli',
+      onAction: () => setOrliOpen(true),
+    },
   ];
 
   const isSimple = section === 'simple';
+  const inputCls =
+    'min-h-[44px] w-full rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface-soft)] px-3.5 text-sm text-[var(--aether-ink)] focus:outline-none';
+  const selectCls =
+    'min-h-[44px] w-full rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface-soft)] px-3 text-sm text-[var(--aether-ink)] focus:outline-none';
+
+  const dateFormatted = new Date().toLocaleDateString(getLanguageMeta(language).locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const formatDelta = (curr: number, prev: number) => {
+    if (prev <= 0) return curr > 0 ? 'First recorded period' : 'No prior period data';
+    const pct = Math.round(((curr - prev) / prev) * 100);
+    return `${pct >= 0 ? '+' : ''}${pct}% vs prior period`;
+  };
 
   return (
-    <div className="flex min-h-screen bg-[#faf9f6] text-[#0d1b2a]">
-      {/* Dedicated Personal Sidebar (NO Business switcher, NO Owner Overview) */}
-      <aside
-        className={`hidden md:flex sticky top-0 h-screen flex-col shrink-0 bg-[#0d1b2a] text-slate-200 transition-all duration-200 ${
-          sidebarCollapsed ? 'w-[76px]' : 'w-[244px]'
-        }`}
-        aria-label="Personal navigation"
-      >
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
-          {!sidebarCollapsed && (
-            <div className="min-w-0">
-              <span className="block font-display text-base font-bold tracking-tight text-white">VELYO.LEDGER</span>
-              <span className="block text-[11px] text-[#93c5fd]">{t.personal}</span>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed((c) => !c)}
-            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
-          >
-            {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          </button>
-        </div>
+    <div className="relative min-h-screen bg-[var(--aether-bg)] text-[var(--aether-ink)]">
+      {/* Subtle lightweight atmosphere */}
+      <div className="pointer-events-none fixed inset-0 aether-atmosphere-personal opacity-75" aria-hidden="true" />
 
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigateSection(item.id)}
-                title={sidebarCollapsed ? item.label : undefined}
-                className={`flex min-h-[42px] w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                  active ? 'bg-[#2563eb] text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-              </button>
-            );
-          })}
-        </nav>
+      {/* Reinvented Slim Spatial Navigation Rail */}
+      <AetherSpatialRail
+        workspace="personal"
+        workspaceName={profile.displayName}
+        workspaceMeta={`${t.personal} · ${profile.currency}`}
+        activeId={section}
+        items={spatialItems}
+        mobilePrimaryIds={['dashboard', 'transactions', 'bills', 'goals']}
+        theme={theme}
+        language={language}
+        extraAction={{
+          label: isSimple ? t.fullDashboard : t.simpleMode,
+          description: isSimple ? 'Return to full AETHER overview' : 'Large buttons for quick entry',
+          onClick: () => onNavigateSection(isSimple ? 'dashboard' : 'simple'),
+        }}
+        onSelect={(id) => onNavigateSection(id as PersonalSection)}
+        onGoDashboard={() => onNavigateSection('dashboard')}
+        onOpenOrli={() => setOrliOpen(true)}
+        onOpenTour={() => setTourOpen(true)}
+        onToggleTheme={onToggleTheme}
+        onChangeLanguage={onChangeLanguage}
+        onBackToEntry={onBackToEntry}
+        onLogout={() => void onLogout()}
+      />
 
-        <div className="space-y-1.5 border-t border-white/10 p-3">
-          <button
-            type="button"
-            onClick={() => onNavigateSection(isSimple ? 'dashboard' : 'simple')}
-            className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg bg-white/10 px-3 text-xs font-medium text-white hover:bg-white/20 ${
-              sidebarCollapsed ? 'justify-center px-0' : ''
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            {!sidebarCollapsed && <span>{isSimple ? t.fullDashboard : t.simpleMode}</span>}
-          </button>
-          <button
-            type="button"
-            onClick={onBackToEntry}
-            className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 text-xs text-slate-300 hover:bg-white/10 hover:text-white ${
-              sidebarCollapsed ? 'justify-center px-0' : ''
-            }`}
-          >
-            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-            {!sidebarCollapsed && <span>{t.backToEntry}</span>}
-          </button>
-          <button
-            type="button"
-            onClick={() => void onLogout()}
-            className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 text-xs text-slate-300 hover:bg-white/10 hover:text-white ${
-              sidebarCollapsed ? 'justify-center px-0' : ''
-            }`}
-          >
-            <LogOut className="h-3.5 w-3.5 shrink-0" />
-            {!sidebarCollapsed && <span>{t.logOut}</span>}
-          </button>
-        </div>
-      </aside>
-
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-[#0d1b2a]/50" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative z-10 flex h-full w-72 flex-col bg-[#0d1b2a] p-4 text-white">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <p className="font-display text-base font-bold">VELYO.LEDGER</p>
-                <p className="text-[11px] text-[#93c5fd]">{t.personal}</p>
-              </div>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} className="p-2 text-slate-400">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 flex-1 space-y-1 overflow-y-auto">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onNavigateSection(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
-                      section === item.id ? 'bg-[#2563eb] text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="space-y-2 border-t border-white/10 pt-3">
-              <button type="button" onClick={() => { setMobileMenuOpen(false); onToggleLanguage(); }} className="flex min-h-[40px] w-full items-center gap-2 rounded-lg bg-white/10 px-3 text-xs">
-                <Globe className="h-4 w-4" /> {language === 'en' ? 'ಕನ್ನಡ' : 'English'}
-              </button>
-              <button type="button" onClick={() => { setMobileMenuOpen(false); onBackToEntry(); }} className="flex min-h-[40px] w-full items-center gap-2 px-3 text-xs text-slate-300">
-                <ArrowLeft className="h-4 w-4" /> {t.backToEntry}
-              </button>
-              <button type="button" onClick={() => { setMobileMenuOpen(false); void onLogout(); }} className="flex min-h-[40px] w-full items-center gap-2 px-3 text-xs text-slate-300">
-                <LogOut className="h-4 w-4" /> {t.logOut}
-              </button>
-              <button type="button" onClick={() => { setMobileMenuOpen(false); setConfirmDeleteWs(true); }} className="flex min-h-[40px] w-full items-center gap-2 px-3 text-xs text-red-300">
-                <Trash2 className="h-4 w-4" /> {t.deleteWorkspace}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-[#e6e3dc] bg-white/95 px-4 backdrop-blur-xs md:px-6">
-          <div className="flex items-center gap-3 min-w-0">
-            <button type="button" onClick={() => setMobileMenuOpen(true)} aria-label="Open menu" className="rounded-lg p-2 text-slate-700 md:hidden">
-              <Menu className="h-5 w-5" />
+      {/* Main Spatial Viewport */}
+      <div className="relative z-10 flex min-h-screen flex-col lg:ps-[64px]">
+        {/* Minimal Architectural Command Header */}
+        <header className="print:hidden sticky top-0 z-30 flex h-[60px] items-center justify-between gap-4 border-b border-[var(--aether-line)] bg-[var(--aether-bg)]/90 px-4 backdrop-blur-sm md:px-8 lg:px-10">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigateSection('dashboard')}
+              className="truncate font-display text-sm font-semibold tracking-tight text-[var(--aether-ink)] whitespace-nowrap"
+            >
+              {t.personal}
             </button>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-[#2563eb]">
-                {t.personal} · {profile.displayName}
-              </p>
-            </div>
+            <span className="hidden text-[var(--aether-line-strong)] sm:inline" aria-hidden="true">/</span>
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="hidden sm:inline-flex min-h-[34px] items-center gap-2 rounded-sm border border-[var(--aether-line)] bg-[var(--aether-surface)] px-3 text-xs text-[var(--aether-muted)] transition-colors hover:border-[var(--aether-line-strong)] hover:text-[var(--aether-ink)] whitespace-nowrap"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Search or jump</span>
+              <kbd className="font-mono text-[10px] opacity-70">⌘K</kbd>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:flex items-center rounded-lg border border-[#e6e3dc] bg-white p-0.5">
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="hidden md:flex items-center border border-[var(--aether-line)] bg-[var(--aether-surface)]">
               {(['7d', '30d', '90d', 'all'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => setDateRange(k)}
-                  className={`min-h-[30px] rounded-md px-2.5 text-xs font-medium ${
-                    dateRange === k ? 'bg-[#0d1b2a] text-white' : 'text-slate-600'
+                  className={`min-h-[32px] px-2.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    dateRange === k
+                      ? 'bg-[#2453D6] text-white dark:bg-[#4D7CFF]'
+                      : 'text-[var(--aether-muted)] hover:text-[var(--aether-ink)]'
                   }`}
                 >
                   {k === '7d' ? t.dateRange7d : k === '30d' ? t.dateRange30d : k === '90d' ? t.dateRange90d : t.dateRangeAll}
                 </button>
               ))}
             </div>
-            <button type="button" onClick={onToggleLanguage} className="hidden sm:inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#e6e3dc] px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-              <Globe className="h-3.5 w-3.5" /> {language === 'en' ? 'ಕನ್ನಡ' : 'English'}
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="flex h-[34px] w-[34px] items-center justify-center rounded-sm border border-[var(--aether-line)] bg-[var(--aether-surface)] text-[var(--aether-ink)] hover:border-[var(--aether-line-strong)]"
+            >
+              {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
+            <div className="hidden sm:block">
+              <LanguageSelector value={language} onChange={onChangeLanguage} compact />
+            </div>
             <button
               type="button"
               onClick={() => setOrliOpen(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0d1b2a] px-3.5 text-xs font-semibold text-white hover:bg-[#1a2f46]"
+              aria-label="Open Orli intelligence"
+              className="aether-press inline-flex min-h-[34px] items-center gap-2 rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] pl-1.5 pr-3 text-xs font-medium text-[var(--aether-ink)] hover:border-[#4D7CFF] whitespace-nowrap"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#93c5fd]" /> {t.askOrli}
+              <AetherOrliSymbol accent="personal" size={24} active={orliOpen} />
+              <span>Orli</span>
             </button>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 pb-20 md:px-8 md:pb-10">
+        <main className="aether-route-in mx-auto w-full max-w-[1380px] flex-1 px-4 py-7 pb-24 md:px-8 lg:px-12 lg:pb-14">
           {actionError && (
-            <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+            <div role="alert" className="mb-5 flex items-center justify-between gap-3 border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-700 dark:text-red-300">
               <span>{actionError}</span>
-              <button type="button" onClick={() => setActionError('')} className="p-1"><X className="h-3.5 w-3.5" /></button>
+              <button type="button" onClick={() => setActionError('')} aria-label="Dismiss error" className="p-1">
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
+
+          {/* Mobile Date Filter */}
+          <div className="mb-6 flex items-center gap-1 overflow-x-auto md:hidden">
+            {(['7d', '30d', '90d', 'all'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setDateRange(k)}
+                className={`min-h-[32px] rounded-sm px-3 text-xs font-medium whitespace-nowrap ${
+                  dateRange === k
+                    ? 'bg-[#2453D6] text-white dark:bg-[#4D7CFF]'
+                    : 'border border-[var(--aether-line)] bg-[var(--aether-surface)] text-[var(--aether-muted)]'
+                }`}
+              >
+                {k === '7d' ? t.dateRange7d : k === '30d' ? t.dateRange30d : k === '90d' ? t.dateRange90d : t.dateRangeAll}
+              </button>
+            ))}
+          </div>
 
           {/* SIMPLE MODE */}
           {section === 'simple' && (
-            <div className="mx-auto max-w-xl space-y-6">
-              <div className="flex items-center justify-between">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.simpleMode}</h1>
-                <button type="button" onClick={() => onNavigateSection('dashboard')} className="rounded-lg border border-[#e6e3dc] bg-white px-3.5 py-2 text-xs font-semibold text-[#0d1b2a]">
+            <div className="mx-auto max-w-2xl space-y-8 py-4">
+              <div className="flex items-end justify-between border-b border-[var(--aether-line)] pb-5">
+                <div>
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                  <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.simpleMode}</h1>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection('dashboard')}
+                  className="text-xs font-semibold text-[var(--aether-muted)] underline underline-offset-4 hover:text-[var(--aether-ink)]"
+                >
                   {t.fullDashboard}
                 </button>
               </div>
-              <div className="rounded-2xl border border-[#e6e3dc] bg-white p-6 text-center">
-                <p className="text-xs font-medium text-slate-500">Current cash balance</p>
-                <p className="mt-1 font-mono text-4xl font-bold tabular-nums text-[#0d1b2a]">
-                  {formatINR(summary.totalCashBalance)}
+              <div className="py-6 text-center">
+                <p className="text-xs text-[var(--aether-muted)]">Available balance</p>
+                <p className="mt-2 font-mono text-5xl font-bold tracking-tight tabular-nums text-[var(--aether-ink)] sm:text-6xl">
+                  <AnimatedNumber value={summary.totalCashBalance} />
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <button
+                <MagneticButton
                   type="button"
                   onClick={() => openNewTx('income', 'Daily Earnings')}
-                  className="flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#059669] p-6 text-white shadow-sm hover:bg-[#047857]"
+                  className="flex min-h-[140px] flex-col items-center justify-center gap-3 rounded-sm bg-[#046C4E] p-6 text-white hover:bg-[#03543D] dark:bg-[#18D39E] dark:text-[#060A12]"
                 >
                   <ArrowDownLeft className="h-8 w-8" />
-                  <span className="font-display text-lg font-bold">{t.moneyReceived}</span>
-                </button>
-                <button
+                  <span className="font-display text-xl font-semibold">{t.moneyReceived}</span>
+                </MagneticButton>
+                <MagneticButton
                   type="button"
                   onClick={() => openNewTx('expense', 'Groceries')}
-                  className="flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-2xl bg-[#2563eb] p-6 text-white shadow-sm hover:bg-[#1d4ed8]"
+                  className="flex min-h-[140px] flex-col items-center justify-center gap-3 rounded-sm bg-[#2453D6] p-6 text-white hover:bg-[#1d44b4] dark:bg-[#4D7CFF]"
                 >
                   <ArrowUpRight className="h-8 w-8" />
-                  <span className="font-display text-lg font-bold">{t.moneySpent}</span>
-                </button>
+                  <span className="font-display text-xl font-semibold">{t.moneySpent}</span>
+                </MagneticButton>
               </div>
             </div>
           )}
 
-          {/* DASHBOARD */}
+          {/* AETHER PERSONAL DASHBOARD (No 4-card row!) */}
           {section === 'dashboard' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pDashboard}</h1>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => openNewTx('income', 'Daily Earnings')} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#ecfdf5] px-3.5 text-xs font-semibold text-[#047857] hover:bg-[#d1fae5]">
-                    <ArrowDownLeft className="h-4 w-4" /> {t.moneyReceived}
-                  </button>
-                  <button type="button" onClick={() => openNewTx('expense', 'Groceries')} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#2563eb] px-3.5 text-xs font-semibold text-white hover:bg-[#1d4ed8]">
-                    <ArrowUpRight className="h-4 w-4" /> {t.moneySpent}
+            <div className="space-y-12">
+              {/* Zone 0: Immersive Welcome Environment & Editorial Balance Centerpiece */}
+              <AetherAwaken className="relative overflow-hidden border-b border-[var(--aether-line)] pb-10">
+                <div className="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+                  <div className="lg:col-span-7">
+                    <p className="text-xs text-[var(--aether-muted)]">
+                      {dateFormatted} · {profile.displayName}
+                    </p>
+                    <h1 className="mt-2 text-2xl font-bold tracking-[-0.025em] text-[var(--aether-ink)] sm:text-3xl">
+                      {greeting.headline}
+                    </h1>
+                    <div className="mt-6">
+                      <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">
+                        Available balance · {dateRange.toUpperCase()} net{' '}
+                        <span className="font-mono tabular-nums">{formatINR(summary.netCashFlow, true)}</span>
+                      </p>
+                      <p
+                        className="mt-2 font-mono font-bold tracking-[-0.04em] leading-none tabular-nums text-[var(--aether-ink)]"
+                        style={{ fontSize: 'clamp(2.5rem, 5.4vw, 4.5rem)' }}
+                      >
+                        <AnimatedNumber value={summary.totalCashBalance} />
+                      </p>
+                      <p className="mt-3 max-w-lg text-xs leading-relaxed text-[var(--aether-muted)]">
+                        {greeting.message}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Right Side: Subtle Architectural Horizon Graphic + Quick Entry Actions */}
+                  <div className="flex flex-col items-start justify-end gap-5 lg:col-span-5 lg:items-end">
+                    <div className="hidden w-full max-w-[340px] lg:block" aria-hidden="true">
+                      <svg viewBox="0 0 340 60" className="h-[54px] w-full">
+                        <path
+                          d="M0 44 Q60 12 120 34 T240 22 T340 10"
+                          fill="none"
+                          stroke="#4D7CFF"
+                          strokeOpacity="0.45"
+                          strokeWidth="1.5"
+                          className="aether-line-draw"
+                        />
+                        <path
+                          d="M0 52 Q90 36 180 46 T340 30"
+                          fill="none"
+                          stroke="#8F75FF"
+                          strokeOpacity="0.35"
+                          strokeWidth="1.2"
+                          strokeDasharray="4 6"
+                        />
+                        <circle cx="240" cy="22" r="3" fill="#18D39E" />
+                      </svg>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <MagneticButton
+                        type="button"
+                        onClick={() => openNewTx('income', 'Daily Earnings')}
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-sm bg-[#2453D6] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1d44b4] dark:bg-[#4D7CFF] whitespace-nowrap"
+                      >
+                        <ArrowDownLeft className="h-3.5 w-3.5" />
+                        {t.moneyReceived}
+                      </MagneticButton>
+                      <MagneticButton
+                        type="button"
+                        onClick={() => openNewTx('expense', 'Groceries')}
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] px-4 py-2 text-xs font-semibold text-[var(--aether-ink)] hover:border-[#4D7CFF] whitespace-nowrap"
+                      >
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                        {t.moneySpent}
+                      </MagneticButton>
+                    </div>
+                    <p className="font-mono text-[11px] tabular-nums text-[var(--aether-muted)]">
+                      {formatDelta(summary.income, prevPeriodSummary.income)} · Savings{' '}
+                      <span className="text-[var(--aether-ink)]">{formatINR(summary.goalSaved)}</span>
+                    </p>
+                  </div>
+                </div>
+              </AetherAwaken>
+
+              {/* Zone A & B/C: Living Income/Expense Streams + Financial Pulse */}
+              <AetherAwaken delay={1} className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+                <div className="lg:col-span-7">
+                  <AetherFlowStreams
+                    title={`Income & expense streams · ${dateRange.toUpperCase()}`}
+                    inflowLabel="Income stream"
+                    outflowLabel="Expense stream"
+                    inflowTotal={summary.income}
+                    outflowTotal={summary.expenses}
+                    points={cashFlowSeries.map((pt) => ({
+                      label: pt.label,
+                      inflow: pt.inflow,
+                      outflow: pt.outflow,
+                    }))}
+                    accent="personal"
+                    onExploreInflow={() => {
+                      setTxTypeFilter('income');
+                      onNavigateSection('transactions');
+                    }}
+                    onExploreOutflow={() => {
+                      setTxTypeFilter('expense');
+                      onNavigateSection('transactions');
+                    }}
+                  />
+                </div>
+                <div className="border-t border-[var(--aether-line)] pt-6 lg:col-span-5 lg:border-t-0 lg:border-l lg:pl-10 lg:pt-0">
+                  <AetherFinancialPulse
+                    data={pulseData}
+                    accent="personal"
+                    onSegmentSelect={(target) => {
+                      if (target === 'income') {
+                        setTxTypeFilter('income');
+                        onNavigateSection('transactions');
+                      } else if (target === 'expense') {
+                        setTxTypeFilter('expense');
+                        onNavigateSection('transactions');
+                      } else {
+                        onNavigateSection('goals');
+                      }
+                    }}
+                    onEmptyAction={() => openNewTx('income', 'Daily Earnings')}
+                    emptyActionLabel="Log first income"
+                  />
+                </div>
+              </AetherAwaken>
+
+              {/* Zone D & E: Radial Spending Map + Upcoming Commitments Timeline */}
+              <AetherAwaken delay={2} className="grid grid-cols-1 gap-10 border-t border-[var(--aether-line)] pt-10 lg:grid-cols-12">
+                <div className="lg:col-span-5">
+                  <AetherRadialMap
+                    title="Spending map"
+                    subtitle="Select any arc or category to filter transactions"
+                    items={expenseBreakdown.map((b) => ({ name: b.category, value: b.amount }))}
+                    accent="personal"
+                    emptyLabel="Record an expense to illuminate category distribution."
+                    onSelectCategory={(cat) => {
+                      setTxTypeFilter('expense');
+                      setTxCatFilter(cat);
+                      onNavigateSection('transactions');
+                    }}
+                  />
+                </div>
+                <div className="lg:col-span-7">
+                  <AetherCommitmentTimeline
+                    title="Upcoming commitments"
+                    subtitle="Unpaid bills and active recurring schedules"
+                    items={upcomingCommitments}
+                    emptyMessage="No bills or recurring schedules pending. Add one from Bills or Recurring."
+                    accent="personal"
+                  />
+                </div>
+              </AetherAwaken>
+
+              {/* Zone F: Contextual Financial Insights Strip */}
+              <section className="border-t border-[var(--aether-line)] pt-10" aria-label="Financial insights">
+                <div className="mb-5 flex items-baseline justify-between gap-4">
+                  <p className="text-xs font-medium text-[var(--aether-muted)]">Contextual insights</p>
+                  <button
+                    type="button"
+                    onClick={() => setOrliOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2453D6] hover:underline dark:text-[#4D7CFF]"
+                  >
+                    Discuss with Orli <ArrowUpRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
-              </div>
-
-              {/* 4 clickable KPI cards */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <button type="button" onClick={() => { setTxTypeFilter('income'); onNavigateSection('transactions'); }} className="rounded-xl border border-[#e6e3dc] bg-white p-5 text-left hover:border-[#2563eb]/40">
-                  <p className="text-xs font-medium text-slate-500">Income ({dateRange.toUpperCase()})</p>
-                  <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#059669]">{formatINR(summary.income)}</p>
-                </button>
-                <button type="button" onClick={() => { setTxTypeFilter('expense'); onNavigateSection('transactions'); }} className="rounded-xl border border-[#e6e3dc] bg-white p-5 text-left hover:border-[#2563eb]/40">
-                  <p className="text-xs font-medium text-slate-500">Expenses ({dateRange.toUpperCase()})</p>
-                  <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#0d1b2a]">{formatINR(summary.expenses)}</p>
-                </button>
-                <button type="button" onClick={() => onNavigateSection('planner')} className="rounded-xl border border-[#e6e3dc] bg-white p-5 text-left hover:border-[#2563eb]/40">
-                  <p className="text-xs font-medium text-slate-500">Net Cash Flow</p>
-                  <p className={`mt-2 font-mono text-2xl font-bold tabular-nums ${summary.netCashFlow >= 0 ? 'text-[#059669]' : 'text-red-600'}`}>{formatINR(summary.netCashFlow, true)}</p>
-                  <p className="mt-1 text-[11px] text-slate-500">Balance: {formatINR(summary.totalCashBalance)}</p>
-                </button>
-                <button type="button" onClick={() => onNavigateSection('goals')} className="rounded-xl border border-[#e6e3dc] bg-white p-5 text-left hover:border-[#2563eb]/40">
-                  <p className="text-xs font-medium text-slate-500">Savings Goals</p>
-                  <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#2563eb]">{formatINR(summary.goalSaved)}</p>
-                  <p className="mt-1 text-[11px] text-slate-500">Target: {formatINR(summary.goalTarget)}</p>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <section className="rounded-xl border border-[#e6e3dc] bg-white p-5 lg:col-span-7">
-                  <h2 className="text-sm font-semibold text-[#0d1b2a]">Cash Flow</h2>
-                  {cashFlowSeries.length === 0 ? (
-                    <div className="mt-4">
-                      <EmptyState icon={Wallet} title="No transactions yet" description="Add your first income or expense to unlock cash-flow charts." actionLabel="Add your first income" onAction={() => openNewTx('income')} />
-                    </div>
-                  ) : (
-                    <div className="mt-4 h-56 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={cashFlowSeries}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#efede8" />
-                          <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#94a3b8" />
-                          <YAxis tickFormatter={(v) => formatINRCompact(Number(v))} tick={{ fontSize: 11 }} stroke="#94a3b8" width={54} />
-                          <Tooltip formatter={(val) => formatINR(Number(val))} />
-                          <Area type="monotone" dataKey="inflow" name="Income" stroke="#2563eb" fill="#dbeafe" strokeWidth={2} isAnimationActive={false} />
-                          <Area type="monotone" dataKey="outflow" name="Expenses" stroke="#d97706" fill="transparent" strokeDasharray="4 4" strokeWidth={2} isAnimationActive={false} />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  )}
-                </section>
-
-                <section className="rounded-xl border border-[#e6e3dc] bg-white p-5 lg:col-span-5">
-                  <h2 className="text-sm font-semibold text-[#0d1b2a]">Spending Breakdown</h2>
-                  {expenseBreakdown.length === 0 ? (
-                    <p className="mt-6 text-xs text-slate-500">Record an expense to see category percentages. Clicking any category opens matching transactions.</p>
-                  ) : (
-                    <div className="mt-4 space-y-3">
-                      {expenseBreakdown.map((slice) => (
-                        <button
-                          key={slice.category}
-                          type="button"
-                          onClick={() => {
-                            setTxTypeFilter('expense');
-                            setTxCatFilter(slice.category);
-                            onNavigateSection('transactions');
-                          }}
-                          className="block w-full text-left hover:opacity-85"
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+                  {insights.map((ins) => (
+                    <div
+                      key={ins.id}
+                      className="flex flex-col justify-between border-t border-[var(--aether-line-strong)] pt-4"
+                    >
+                      <div>
+                        <p
+                          className={`text-[11px] font-medium ${
+                            ins.tone === 'warning'
+                              ? 'text-[#B45309] dark:text-[#F5A623]'
+                              : ins.tone === 'positive'
+                                ? 'text-[#046C4E] dark:text-[#18D39E]'
+                                : 'text-[#2453D6] dark:text-[#4D7CFF]'
+                          }`}
                         >
-                          <div className="flex justify-between text-xs">
-                            <span className="font-medium text-[#0d1b2a]">{slice.category}</span>
-                            <span className="font-mono tabular-nums text-slate-600">{formatINR(slice.amount)} · {slice.percentage}%</span>
-                          </div>
-                          <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#f3f1ec]">
-                            <div className="h-full rounded-full bg-[#2563eb]" style={{ width: `${Math.min(100, slice.percentage)}%` }} />
-                          </div>
-                        </button>
-                      ))}
+                          {ins.tone === 'warning' ? 'Needs attention' : ins.tone === 'positive' ? 'On track' : 'Observation'}
+                        </p>
+                        <h3 className="mt-1.5 font-display text-base font-semibold text-[var(--aether-ink)]">
+                          {ins.title}
+                        </h3>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--aether-muted)]">{ins.reason}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (ins.target === 'transactions:expense') {
+                            setTxTypeFilter('expense');
+                            onNavigateSection('transactions');
+                          } else if (ins.target === 'action:income') {
+                            openNewTx('income', 'Daily Earnings');
+                          } else if (['budgets', 'bills', 'goals', 'reports', 'planner'].includes(ins.target)) {
+                            onNavigateSection(ins.target as PersonalSection);
+                          }
+                        }}
+                        className="mt-4 inline-flex w-fit items-center gap-1 text-xs font-semibold text-[var(--aether-ink)] underline underline-offset-4 hover:opacity-80"
+                      >
+                        {ins.actionLabel} <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  )}
+                  ))}
+                </div>
+              </section>
+
+              {/* Compact Goal Structures Band (only when goals exist) */}
+              {goals.length > 0 && (
+                <section className="border-t border-[var(--aether-line)] pt-10">
+                  <div className="mb-5 flex items-baseline justify-between">
+                    <p className="text-xs font-medium text-[var(--aether-muted)]">Savings structures</p>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection('goals')}
+                      className="text-xs font-semibold text-[#2453D6] hover:underline dark:text-[#4D7CFF]"
+                    >
+                      Manage goals
+                    </button>
+                  </div>
+                  <AetherGoalStructures
+                    goals={goals.slice(0, 3).map((g) => ({
+                      id: g.id,
+                      name: g.name,
+                      saved: g.currentAmount,
+                      target: g.targetAmount,
+                      targetDate: formatShortDate(g.targetDate, language),
+                    }))}
+                    onContribute={() => onNavigateSection('goals')}
+                  />
                 </section>
-              </div>
+              )}
             </div>
           )}
 
           {/* TRANSACTIONS */}
           {section === 'transactions' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pTransactions}</h1>
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--aether-line)] pb-5">
+                <div>
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                  <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.pTransactions}</h1>
+                </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={handleExportCsv} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#e6e3dc] bg-white px-3 text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] px-3.5 text-xs font-semibold text-[var(--aether-ink)]"
+                  >
                     <Download className="h-3.5 w-3.5" /> CSV
                   </button>
-                  <button type="button" onClick={() => openNewTx('income')} className="min-h-[38px] rounded-lg bg-[#ecfdf5] px-3 text-xs font-semibold text-[#047857]">+ Income</button>
-                  <button type="button" onClick={() => openNewTx('expense')} className="min-h-[38px] rounded-lg bg-[#2563eb] px-3 text-xs font-semibold text-white">+ Expense</button>
+                  <button type="button" onClick={() => openNewTx('income')} className="aether-press min-h-[40px] rounded-sm bg-[#046C4E] px-4 text-xs font-semibold text-white dark:bg-[#18D39E] dark:text-[#060A12]">
+                    + Income
+                  </button>
+                  <button type="button" onClick={() => openNewTx('expense')} className="aether-press min-h-[40px] rounded-sm bg-[#2453D6] px-4 text-xs font-semibold text-white dark:bg-[#4D7CFF]">
+                    + Expense
+                  </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#e6e3dc] bg-white p-3">
-                <div className="relative flex-1 min-w-[180px]">
-                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input type="text" value={txSearch} onChange={(e) => { setTxSearch(e.target.value); setTxPage(1); }} placeholder="Search description or category..." className="min-h-[38px] w-full rounded-lg border border-[#e6e3dc] pl-8 pr-3 text-xs" />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[200px] flex-1">
+                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--aether-muted)]" />
+                  <input
+                    type="text"
+                    value={txSearch}
+                    onChange={(e) => { setTxSearch(e.target.value); setTxPage(1); }}
+                    placeholder="Search description or category..."
+                    className="min-h-[40px] w-full rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] pl-9 pr-3 text-xs text-[var(--aether-ink)] focus:outline-none"
+                  />
                 </div>
-                <select value={txTypeFilter} onChange={(e) => { setTxTypeFilter(e.target.value as 'all' | 'income' | 'expense'); setTxPage(1); }} className="min-h-[38px] rounded-lg border border-[#e6e3dc] bg-white px-2.5 text-xs">
+                <select value={txTypeFilter} onChange={(e) => { setTxTypeFilter(e.target.value as 'all' | 'income' | 'expense'); setTxPage(1); }} className="min-h-[40px] rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] px-3 text-xs text-[var(--aether-ink)]">
                   <option value="all">All types</option>
                   <option value="income">Income</option>
                   <option value="expense">Expense</option>
                 </select>
-                <select value={txCatFilter} onChange={(e) => { setTxCatFilter(e.target.value); setTxPage(1); }} className="min-h-[38px] rounded-lg border border-[#e6e3dc] bg-white px-2.5 text-xs">
+                <select value={txCatFilter} onChange={(e) => { setTxCatFilter(e.target.value); setTxPage(1); }} className="min-h-[40px] rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] px-3 text-xs text-[var(--aether-ink)]">
                   <option value="all">All categories</option>
                   {PERSONAL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <button type="button" onClick={() => setTxSortDesc((s) => !s)} className="min-h-[38px] rounded-lg border border-[#e6e3dc] px-3 text-xs font-medium">
+                <button type="button" onClick={() => setTxSortDesc((s) => !s)} className="min-h-[40px] rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] px-3 text-xs font-medium text-[var(--aether-ink)]">
                   Date {txSortDesc ? '↓' : '↑'}
                 </button>
               </div>
@@ -686,9 +1025,9 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
               {pagedTx.length === 0 ? (
                 <EmptyState icon={ListOrdered} title="No transactions found" description="Add your first income or expense, or adjust your active filters." actionLabel="Add your first income" onAction={() => openNewTx('income')} />
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-[#e6e3dc] bg-white">
+                <div className="aether-plane overflow-x-auto rounded-sm">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#e6e3dc] bg-[#faf9f6] text-slate-500">
+                    <thead className="border-b border-[var(--aether-line)] bg-[var(--aether-surface-soft)] text-[var(--aether-muted)]">
                       <tr>
                         <th className="px-4 py-3 font-medium">Date</th>
                         <th className="px-4 py-3 font-medium">Description</th>
@@ -698,30 +1037,30 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
                         <th className="px-4 py-3 text-right font-medium">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#efede8]">
+                    <tbody className="divide-y divide-[var(--aether-line)]">
                       {pagedTx.map((tx) => (
-                        <tr key={tx.id}>
-                          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatShortDate(tx.date, language)}</td>
-                          <td className="px-4 py-3 font-medium text-[#0d1b2a]">{tx.description}</td>
-                          <td className="px-4 py-3 text-slate-600">{tx.category}</td>
-                          <td className="px-4 py-3 text-slate-500">{tx.paymentMode}</td>
-                          <td className={`whitespace-nowrap px-4 py-3 text-right font-mono font-semibold tabular-nums ${tx.type === 'income' ? 'text-[#059669]' : 'text-[#0d1b2a]'}`}>
+                        <tr key={tx.id} className="transition-colors hover:bg-black/3 dark:hover:bg-white/3">
+                          <td className="whitespace-nowrap px-4 py-3 font-mono text-[var(--aether-muted)]">{formatShortDate(tx.date, language)}</td>
+                          <td className="px-4 py-3 font-medium text-[var(--aether-ink)]">{tx.description}</td>
+                          <td className="px-4 py-3 text-[var(--aether-muted)]">{tx.category}</td>
+                          <td className="px-4 py-3 text-[var(--aether-muted)]">{tx.paymentMode}</td>
+                          <td className={`whitespace-nowrap px-4 py-3 text-right font-mono font-bold tabular-nums ${tx.type === 'income' ? 'text-[#046C4E] dark:text-[#18D39E]' : 'text-[var(--aether-ink)]'}`}>
                             {tx.type === 'income' ? '+' : '-'}{formatINR(tx.amount)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right">
-                            <button type="button" onClick={() => openEditTx(tx)} aria-label="Edit" className="mr-1 rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#0d1b2a]"><Pencil className="h-3.5 w-3.5" /></button>
-                            <button type="button" onClick={() => setDeleteTxTarget(tx)} aria-label="Delete" className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <button type="button" onClick={() => openEditTx(tx)} aria-label={`Edit ${tx.description}`} className="mr-1 rounded-sm p-1.5 text-[var(--aether-muted)] hover:bg-black/5 hover:text-[var(--aether-ink)] dark:hover:bg-white/5"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button type="button" onClick={() => setDeleteTxTarget(tx)} aria-label={`Delete ${tx.description}`} className="rounded-sm p-1.5 text-[var(--aether-muted)] hover:bg-red-500/10 hover:text-[var(--aether-danger)]"><Trash2 className="h-3.5 w-3.5" /></button>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                   {totalPages > 1 && (
-                    <div className="flex items-center justify-between border-t border-[#e6e3dc] px-4 py-2.5 text-xs text-slate-500">
+                    <div className="aether-hairline-t flex items-center justify-between px-4 py-2.5 text-xs text-[var(--aether-muted)]">
                       <span>Page {txPage} of {totalPages}</span>
                       <div className="flex gap-2">
-                        <button type="button" disabled={txPage <= 1} onClick={() => setTxPage((p) => p - 1)} className="rounded border px-2 py-1 disabled:opacity-40">Prev</button>
-                        <button type="button" disabled={txPage >= totalPages} onClick={() => setTxPage((p) => p + 1)} className="rounded border px-2 py-1 disabled:opacity-40">Next</button>
+                        <button type="button" disabled={txPage <= 1} onClick={() => setTxPage((p) => p - 1)} className="rounded-sm border border-[var(--aether-line-strong)] px-3 py-1 disabled:opacity-40">Prev</button>
+                        <button type="button" disabled={txPage >= totalPages} onClick={() => setTxPage((p) => p + 1)} className="rounded-sm border border-[var(--aether-line-strong)] px-3 py-1 disabled:opacity-40">Next</button>
                       </div>
                     </div>
                   )}
@@ -732,28 +1071,37 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
 
           {/* BUDGETS */}
           {section === 'budgets' && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-7">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pBudgets}</h1>
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              <div className="space-y-5 lg:col-span-7">
+                <div className="border-b border-[var(--aether-line)] pb-4">
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                  <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.pBudgets}</h1>
+                </div>
                 {budgetUsage.length === 0 ? (
-                  <EmptyState icon={PieChart} title="No budgets yet" description="Set a monthly category limit to track spending and catch overspending early." />
+                  <EmptyState icon={PieChartIcon} title="No budgets yet" description="Set a monthly category limit to track spending and catch overspending early." />
                 ) : (
-                  <div className="space-y-3">
+                  <div className="divide-y divide-[var(--aether-line)] border-b border-[var(--aether-line)]">
                     {budgetUsage.map((b) => (
-                      <div key={b.id} className="rounded-xl border border-[#e6e3dc] bg-white p-4">
+                      <div key={b.id} className="py-5">
                         <div className="flex items-center justify-between">
                           <div>
-                            <p className="text-sm font-semibold text-[#0d1b2a]">{b.category}</p>
-                            <p className={`text-xs ${b.isOver ? 'font-semibold text-red-600' : 'text-slate-500'}`}>
-                              {formatINR(b.spent)} spent of {formatINR(b.monthlyLimit)} ({b.percentage}%){b.isOver ? ' · Over budget' : ''}
+                            <p className="font-display text-base font-semibold text-[var(--aether-ink)]">{b.category}</p>
+                            <p className={`mt-0.5 font-mono text-xs tabular-nums ${b.isOver ? 'text-[#B45309] dark:text-[#F5A623]' : 'text-[var(--aether-muted)]'}`}>
+                              {formatINR(b.spent)} / {formatINR(b.monthlyLimit)} · {b.percentage}%{b.isOver ? ' · Over limit' : ''}
                             </p>
                           </div>
-                          <button type="button" onClick={() => void runAction(() => deletePersonalBudget(uid, b.id))} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600">
+                          <button type="button" onClick={() => void runAction(() => deletePersonalBudget(uid, b.id), 'Budget removed')} aria-label={`Delete ${b.category} budget`} className="rounded-sm p-2 text-[var(--aether-muted)] hover:bg-red-500/10 hover:text-[var(--aether-danger)]">
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#f3f1ec]">
-                          <div className={`h-full rounded-full ${b.isOver ? 'bg-red-600' : 'bg-[#2563eb]'}`} style={{ width: `${Math.min(100, b.percentage)}%` }} />
+                        <div className="mt-3 h-2 w-full bg-[var(--aether-line)]">
+                          <div
+                            className="h-full transition-all"
+                            style={{
+                              width: `${Math.min(100, b.percentage)}%`,
+                              backgroundColor: b.isOver ? '#F5A623' : '#4D7CFF',
+                            }}
+                          />
                         </div>
                       </div>
                     ))}
@@ -772,45 +1120,62 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
                   void runAction(async () => {
                     await upsertPersonalBudget(uid, existing?.id || null, budCat, lim);
                     setBudLimit('');
-                  });
+                  }, 'Budget saved');
                 }}
-                className="h-fit space-y-3 rounded-xl border border-[#e6e3dc] bg-white p-5 lg:col-span-5"
+                className="aether-plane h-fit space-y-4 rounded-sm p-6 lg:col-span-5"
               >
-                <h2 className="text-sm font-semibold text-[#0d1b2a]">Set monthly budget</h2>
-                <select value={budCat} onChange={(e) => setBudCat(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] bg-white px-3 text-sm">
+                <h2 className="font-display text-base font-semibold text-[var(--aether-ink)]">Set monthly budget</h2>
+                <select value={budCat} onChange={(e) => setBudCat(e.target.value)} className={selectCls}>
                   {PERSONAL_CATEGORIES.filter((c) => c !== 'Income' && c !== 'Daily Earnings').map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <input type="number" min="1" required value={budLimit} onChange={(e) => setBudLimit(e.target.value)} placeholder="Monthly limit (₹)" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 font-mono text-sm" />
-                <button type="submit" disabled={busy} className="min-h-[42px] w-full rounded-lg bg-[#2563eb] text-sm font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-50">Save budget</button>
+                <input type="number" min="1" required value={budLimit} onChange={(e) => setBudLimit(e.target.value)} placeholder="Monthly limit (₹)" className={`${inputCls} font-mono`} />
+                <button type="submit" disabled={busy} className="aether-press min-h-[44px] w-full rounded-sm bg-[#2453D6] text-xs font-semibold text-white hover:bg-[#1d44b4] disabled:opacity-50 dark:bg-[#4D7CFF]">Save budget</button>
               </form>
             </div>
           )}
 
           {/* SAVINGS GOALS */}
           {section === 'goals' && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-7">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pGoals}</h1>
-                {goals.length === 0 ? (
-                  <EmptyState icon={Target} title="No savings goals yet" description="Create a goal with a target amount and date to track contributions." />
-                ) : (
-                  <div className="space-y-3">
-                    {goals.map((g) => {
-                      const pct = g.targetAmount > 0 ? Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100)) : 0;
-                      return (
-                        <div key={g.id} className="rounded-xl border border-[#e6e3dc] bg-white p-4 space-y-3">
+            <div className="space-y-8">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--aether-line)] pb-4">
+                <div>
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                  <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.pGoals}</h1>
+                </div>
+                <p className="font-mono text-xs tabular-nums text-[var(--aether-muted)]">
+                  Saved {formatINR(summary.goalSaved)} / {formatINR(summary.goalTarget)}
+                </p>
+              </div>
+
+              {goals.length > 0 && (
+                <AetherGoalStructures
+                  goals={goals.map((g) => ({
+                    id: g.id,
+                    name: g.name,
+                    saved: g.currentAmount,
+                    target: g.targetAmount,
+                    targetDate: formatShortDate(g.targetDate, language),
+                  }))}
+                />
+              )}
+
+              <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+                <div className="space-y-3 lg:col-span-7">
+                  {goals.length === 0 ? (
+                    <EmptyState icon={Target} title="No savings goals yet" description="Create a goal with a target amount and date to build your first savings structure." />
+                  ) : (
+                    <div className="divide-y divide-[var(--aether-line)] border-y border-[var(--aether-line)]">
+                      {goals.map((g) => (
+                        <div key={g.id} className="space-y-3 py-4">
                           <div className="flex items-start justify-between">
                             <div>
-                              <h3 className="text-sm font-semibold text-[#0d1b2a]">{g.name}</h3>
-                              <p className="text-xs text-slate-500">{formatINR(g.currentAmount)} of {formatINR(g.targetAmount)} ({pct}%) · Target {formatShortDate(g.targetDate, language)}</p>
+                              <h3 className="font-display text-sm font-semibold text-[var(--aether-ink)]">{g.name}</h3>
+                              <p className="font-mono text-[11px] text-[var(--aether-muted)]">{formatINR(g.currentAmount)} of {formatINR(g.targetAmount)} · Target {formatShortDate(g.targetDate, language)}</p>
                             </div>
-                            <button type="button" onClick={() => void runAction(() => deletePersonalGoal(uid, g.id))} className="p-1 text-slate-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
-                          </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-[#f3f1ec]">
-                            <div className="h-full rounded-full bg-[#059669]" style={{ width: `${pct}%` }} />
+                            <button type="button" onClick={() => void runAction(() => deletePersonalGoal(uid, g.id), 'Goal deleted')} aria-label={`Delete ${g.name}`} className="rounded-sm p-1.5 text-[var(--aether-muted)] hover:bg-red-500/10 hover:text-[var(--aether-danger)]"><Trash2 className="h-3.5 w-3.5" /></button>
                           </div>
                           <div className="flex gap-2">
-                            <input type="number" min="1" value={contribAmounts[g.id] || ''} onChange={(e) => setContribAmounts((s) => ({ ...s, [g.id]: e.target.value }))} placeholder="Amount ₹" className="min-h-[38px] flex-1 rounded-lg border border-[#e6e3dc] px-3 font-mono text-xs" />
+                            <input type="number" min="1" value={contribAmounts[g.id] || ''} onChange={(e) => setContribAmounts((s) => ({ ...s, [g.id]: e.target.value }))} placeholder="Contribution amount ₹" className="min-h-[40px] flex-1 rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface-soft)] px-3 font-mono text-xs text-[var(--aether-ink)]" />
                             <button
                               type="button"
                               disabled={busy}
@@ -820,61 +1185,65 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
                                 void runAction(async () => {
                                   await contributePersonalGoal(uid, g, amt);
                                   setContribAmounts((s) => ({ ...s, [g.id]: '' }));
-                                });
+                                }, 'Contribution added');
                               }}
-                              className="min-h-[38px] rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white"
+                              className="aether-press min-h-[40px] rounded-sm bg-[#046C4E] px-4 text-xs font-semibold text-white dark:bg-[#18D39E] dark:text-[#060A12]"
                             >
-                              Add
+                              Add funds
                             </button>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const tgt = Number(goalTarget);
+                    if (!goalName.trim() || !Number.isFinite(tgt) || tgt <= 0) return;
+                    void runAction(async () => {
+                      await addPersonalGoal(uid, { name: goalName.trim(), targetAmount: tgt, targetDate: goalDate });
+                      setGoalName(''); setGoalTarget('');
+                    }, 'Savings goal created');
+                  }}
+                  className="aether-plane h-fit space-y-4 rounded-sm p-6 lg:col-span-5"
+                >
+                  <h2 className="font-display text-base font-semibold text-[var(--aether-ink)]">New savings goal</h2>
+                  <input type="text" required value={goalName} onChange={(e) => setGoalName(e.target.value)} placeholder="e.g. Emergency fund" className={inputCls} />
+                  <input type="number" min="1" required value={goalTarget} onChange={(e) => setGoalTarget(e.target.value)} placeholder="Target amount (₹)" className={`${inputCls} font-mono`} />
+                  <input type="date" required value={goalDate} onChange={(e) => setGoalDate(e.target.value)} className={inputCls} />
+                  <button type="submit" disabled={busy} className="aether-press min-h-[44px] w-full rounded-sm bg-[#2453D6] text-xs font-semibold text-white disabled:opacity-50 dark:bg-[#4D7CFF]">Create goal</button>
+                </form>
               </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const tgt = Number(goalTarget);
-                  if (!goalName.trim() || !Number.isFinite(tgt) || tgt <= 0) return;
-                  void runAction(async () => {
-                    await addPersonalGoal(uid, { name: goalName.trim(), targetAmount: tgt, targetDate: goalDate });
-                    setGoalName(''); setGoalTarget('');
-                  });
-                }}
-                className="h-fit space-y-3 rounded-xl border border-[#e6e3dc] bg-white p-5 lg:col-span-5"
-              >
-                <h2 className="text-sm font-semibold text-[#0d1b2a]">New savings goal</h2>
-                <input type="text" required value={goalName} onChange={(e) => setGoalName(e.target.value)} placeholder="e.g. Emergency fund" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
-                <input type="number" min="1" required value={goalTarget} onChange={(e) => setGoalTarget(e.target.value)} placeholder="Target amount (₹)" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 font-mono text-sm" />
-                <input type="date" required value={goalDate} onChange={(e) => setGoalDate(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
-                <button type="submit" disabled={busy} className="min-h-[42px] w-full rounded-lg bg-[#2563eb] text-sm font-semibold text-white disabled:opacity-50">Create goal</button>
-              </form>
             </div>
           )}
 
-          {/* BILLS CALENDAR */}
+          {/* BILLS */}
           {section === 'bills' && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-7">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pBills}</h1>
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              <div className="space-y-5 lg:col-span-7">
+                <div className="border-b border-[var(--aether-line)] pb-4">
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                  <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.pBills}</h1>
+                </div>
                 {bills.length === 0 ? (
                   <EmptyState icon={CalendarClock} title="No bills scheduled" description="Add upcoming bills so marking them paid creates one linked transaction without double-counting." />
                 ) : (
-                  <div className="space-y-3">
+                  <div className="divide-y divide-[var(--aether-line)] border-b border-[var(--aether-line)]">
                     {bills.map((b) => (
-                      <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e6e3dc] bg-white p-4">
+                      <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                         <div>
-                          <p className="text-sm font-semibold text-[#0d1b2a]">{b.title}</p>
-                          <p className="text-xs text-slate-500">{b.category} · Due {formatShortDate(b.dueDate, language)} · {b.status === 'paid' ? 'Paid (linked)' : 'Upcoming'}</p>
+                          <p className="text-sm font-medium text-[var(--aether-ink)]">{b.title}</p>
+                          <p className="text-xs text-[var(--aether-muted)]">{b.category} · Due {formatShortDate(b.dueDate, language)} · {b.status === 'paid' ? 'Paid (linked)' : 'Upcoming'}</p>
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="font-mono text-sm font-semibold tabular-nums">{formatINR(b.amount)}</span>
+                          <span className="font-mono text-sm font-bold tabular-nums text-[var(--aether-ink)]">{formatINR(b.amount)}</span>
                           {b.status === 'upcoming' ? (
-                            <button type="button" disabled={busy} onClick={() => void runAction(() => markPersonalBillPaidAtomic(uid, b, 'UPI').then(() => undefined))} className="min-h-[36px] rounded-lg bg-[#2563eb] px-3 text-xs font-semibold text-white">Mark paid</button>
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => markPersonalBillPaidAtomic(uid, b, 'UPI').then(() => undefined), 'Bill marked paid')} className="aether-press min-h-[36px] rounded-sm bg-[#2453D6] px-3.5 text-xs font-semibold text-white dark:bg-[#4D7CFF]">Mark paid</button>
                           ) : (
-                            <button type="button" disabled={busy} onClick={() => void runAction(() => reversePersonalBillPaymentAtomic(uid, b))} className="min-h-[36px] rounded-lg border border-[#e6e3dc] px-3 text-xs font-medium text-slate-700">Reverse</button>
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => reversePersonalBillPaymentAtomic(uid, b), 'Payment reversed')} className="min-h-[36px] rounded-sm border border-[var(--aether-line-strong)] px-3 text-xs font-medium text-[var(--aether-ink)]">Reverse</button>
                           )}
                         </div>
                       </div>
@@ -890,43 +1259,46 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
                   void runAction(async () => {
                     await addPersonalBill(uid, { title: billTitle.trim(), category: billCat, amount: amt, dueDate: billDue });
                     setBillTitle(''); setBillAmount('');
-                  });
+                  }, 'Bill scheduled');
                 }}
-                className="h-fit space-y-3 rounded-xl border border-[#e6e3dc] bg-white p-5 lg:col-span-5"
+                className="aether-plane h-fit space-y-4 rounded-sm p-6 lg:col-span-5"
               >
-                <h2 className="text-sm font-semibold text-[#0d1b2a]">Add bill</h2>
-                <input type="text" required value={billTitle} onChange={(e) => setBillTitle(e.target.value)} placeholder="e.g. Electricity bill" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
-                <select value={billCat} onChange={(e) => setBillCat(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] bg-white px-3 text-sm">
+                <h2 className="font-display text-base font-semibold text-[var(--aether-ink)]">Add bill</h2>
+                <input type="text" required value={billTitle} onChange={(e) => setBillTitle(e.target.value)} placeholder="e.g. Electricity bill" className={inputCls} />
+                <select value={billCat} onChange={(e) => setBillCat(e.target.value)} className={selectCls}>
                   {PERSONAL_CATEGORIES.filter((c) => c !== 'Income').map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <input type="number" min="1" required value={billAmount} onChange={(e) => setBillAmount(e.target.value)} placeholder="Amount (₹)" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 font-mono text-sm" />
-                <input type="date" required value={billDue} onChange={(e) => setBillDue(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
-                <button type="submit" disabled={busy} className="min-h-[42px] w-full rounded-lg bg-[#2563eb] text-sm font-semibold text-white disabled:opacity-50">Save bill</button>
+                <input type="number" min="1" required value={billAmount} onChange={(e) => setBillAmount(e.target.value)} placeholder="Amount (₹)" className={`${inputCls} font-mono`} />
+                <input type="date" required value={billDue} onChange={(e) => setBillDue(e.target.value)} className={inputCls} />
+                <button type="submit" disabled={busy} className="aether-press min-h-[44px] w-full rounded-sm bg-[#2453D6] text-xs font-semibold text-white disabled:opacity-50 dark:bg-[#4D7CFF]">Save bill</button>
               </form>
             </div>
           )}
 
-          {/* RECURRING ENTRIES (confirmation required before posting) */}
+          {/* RECURRING */}
           {section === 'recurring' && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="space-y-4 lg:col-span-7">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pRecurring}</h1>
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              <div className="space-y-5 lg:col-span-7">
+                <div className="border-b border-[var(--aether-line)] pb-4">
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                  <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.pRecurring}</h1>
+                </div>
                 {recurring.length === 0 ? (
                   <EmptyState icon={Repeat} title="No recurring schedules yet" description="Add salary, rent, or subscriptions. Each entry requires your confirmation before posting." />
                 ) : (
-                  <div className="space-y-3">
+                  <div className="divide-y divide-[var(--aether-line)] border-b border-[var(--aether-line)]">
                     {recurring.map((r) => (
-                      <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e6e3dc] bg-white p-4">
+                      <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                         <div>
-                          <p className="text-sm font-semibold text-[#0d1b2a]">{r.title}</p>
-                          <p className="text-xs text-slate-500 capitalize">{r.frequency} · {r.category} · Next {formatShortDate(r.nextDueDate, language)} · {r.active ? 'Active' : 'Paused'}</p>
+                          <p className="text-sm font-medium text-[var(--aether-ink)]">{r.title}</p>
+                          <p className="text-xs capitalize text-[var(--aether-muted)]">{r.frequency} · {r.category} · Next {formatShortDate(r.nextDueDate, language)} · {r.active ? 'Active' : 'Paused'}</p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className={`font-mono text-sm font-semibold tabular-nums ${r.type === 'income' ? 'text-[#059669]' : 'text-[#0d1b2a]'}`}>
+                          <span className={`font-mono text-sm font-bold tabular-nums ${r.type === 'income' ? 'text-[#046C4E] dark:text-[#18D39E]' : 'text-[var(--aether-ink)]'}`}>
                             {r.type === 'income' ? '+' : '-'}{formatINR(r.amount)}
                           </span>
-                          <button type="button" onClick={() => setConfirmRecPost(r)} className="min-h-[34px] rounded-lg bg-[#2563eb] px-3 text-xs font-semibold text-white">Post</button>
-                          <button type="button" onClick={() => void runAction(() => togglePersonalRecurring(uid, r.id, !r.active))} aria-label={r.active ? 'Pause' : 'Resume'} className="rounded-lg border border-[#e6e3dc] p-2">
+                          <button type="button" onClick={() => setConfirmRecPost(r)} className="aether-press min-h-[34px] rounded-sm bg-[#2453D6] px-3 text-xs font-semibold text-white dark:bg-[#4D7CFF]">Post</button>
+                          <button type="button" onClick={() => void runAction(() => togglePersonalRecurring(uid, r.id, !r.active), r.active ? 'Schedule paused' : 'Schedule resumed')} aria-label={r.active ? `Pause ${r.title}` : `Resume ${r.title}`} className="rounded-sm border border-[var(--aether-line-strong)] p-2">
                             {r.active ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                           </button>
                         </div>
@@ -943,62 +1315,65 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
                   void runAction(async () => {
                     await addPersonalRecurring(uid, { title: recTitle.trim(), type: recType, amount: amt, category: recCat, frequency: recFreq, nextDueDate: recNext, paymentMode: recMode });
                     setRecTitle(''); setRecAmount('');
-                  });
+                  }, 'Recurring schedule saved');
                 }}
-                className="h-fit space-y-3 rounded-xl border border-[#e6e3dc] bg-white p-5 lg:col-span-5"
+                className="aether-plane h-fit space-y-4 rounded-sm p-6 lg:col-span-5"
               >
-                <h2 className="text-sm font-semibold text-[#0d1b2a]">Add recurring schedule</h2>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#f3f1ec] p-1">
-                  <button type="button" onClick={() => setRecType('expense')} className={`min-h-[34px] rounded text-xs font-semibold ${recType === 'expense' ? 'bg-white shadow-xs' : 'text-slate-600'}`}>Expense</button>
-                  <button type="button" onClick={() => setRecType('income')} className={`min-h-[34px] rounded text-xs font-semibold ${recType === 'income' ? 'bg-white shadow-xs' : 'text-slate-600'}`}>Income</button>
+                <h2 className="font-display text-base font-semibold text-[var(--aether-ink)]">Add recurring schedule</h2>
+                <div className="grid grid-cols-2 border border-[var(--aether-line)]">
+                  <button type="button" onClick={() => setRecType('expense')} className={`min-h-[36px] text-xs font-semibold ${recType === 'expense' ? 'bg-[var(--aether-ink)] text-[var(--aether-surface)]' : 'text-[var(--aether-muted)]'}`}>Expense</button>
+                  <button type="button" onClick={() => setRecType('income')} className={`min-h-[36px] text-xs font-semibold ${recType === 'income' ? 'bg-[var(--aether-ink)] text-[var(--aether-surface)]' : 'text-[var(--aether-muted)]'}`}>Income</button>
                 </div>
-                <input type="text" required value={recTitle} onChange={(e) => setRecTitle(e.target.value)} placeholder="e.g. Monthly salary or rent" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
+                <input type="text" required value={recTitle} onChange={(e) => setRecTitle(e.target.value)} placeholder="e.g. Monthly salary or rent" className={inputCls} />
                 <div className="grid grid-cols-2 gap-2">
-                  <input type="number" min="1" required value={recAmount} onChange={(e) => setRecAmount(e.target.value)} placeholder="Amount ₹" className="min-h-[42px] rounded-lg border border-[#e6e3dc] px-3 font-mono text-sm" />
-                  <select value={recFreq} onChange={(e) => setRecFreq(e.target.value as 'daily' | 'weekly' | 'monthly')} className="min-h-[42px] rounded-lg border border-[#e6e3dc] bg-white px-3 text-sm">
+                  <input type="number" min="1" required value={recAmount} onChange={(e) => setRecAmount(e.target.value)} placeholder="Amount ₹" className={`${inputCls} font-mono`} />
+                  <select value={recFreq} onChange={(e) => setRecFreq(e.target.value as 'daily' | 'weekly' | 'monthly')} className={selectCls}>
                     <option value="daily">Daily</option>
                     <option value="weekly">Weekly</option>
                     <option value="monthly">Monthly</option>
                   </select>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <select value={recCat} onChange={(e) => setRecCat(e.target.value)} className="min-h-[42px] rounded-lg border border-[#e6e3dc] bg-white px-3 text-sm">
+                  <select value={recCat} onChange={(e) => setRecCat(e.target.value)} className={selectCls}>
                     {PERSONAL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
-                  <select value={recMode} onChange={(e) => setRecMode(e.target.value as PaymentModePersonal)} className="min-h-[42px] rounded-lg border border-[#e6e3dc] bg-white px-3 text-sm">
+                  <select value={recMode} onChange={(e) => setRecMode(e.target.value as PaymentModePersonal)} className={selectCls}>
                     <option value="Bank">Bank</option><option value="UPI">UPI</option><option value="Cash">Cash</option><option value="Card">Card</option>
                   </select>
                 </div>
-                <input type="date" required value={recNext} onChange={(e) => setRecNext(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
-                <button type="submit" disabled={busy} className="min-h-[42px] w-full rounded-lg bg-[#2563eb] text-sm font-semibold text-white disabled:opacity-50">Save schedule</button>
+                <input type="date" required value={recNext} onChange={(e) => setRecNext(e.target.value)} className={inputCls} />
+                <button type="submit" disabled={busy} className="aether-press min-h-[44px] w-full rounded-sm bg-[#2453D6] text-xs font-semibold text-white disabled:opacity-50 dark:bg-[#4D7CFF]">Save schedule</button>
               </form>
             </div>
           )}
 
-          {/* MONTHLY REPORTS */}
+          {/* REPORTS */}
           {section === 'reports' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pReports}</h1>
-                <button type="button" onClick={handleExportCsv} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#2563eb] px-4 text-xs font-semibold text-white">
+            <div className="space-y-8">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--aether-line)] pb-4">
+                <div>
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                  <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.pReports}</h1>
+                </div>
+                <button type="button" onClick={handleExportCsv} className="aether-press inline-flex min-h-[40px] items-center gap-1.5 rounded-sm bg-[#2453D6] px-4 text-xs font-semibold text-white dark:bg-[#4D7CFF]">
                   <Download className="h-3.5 w-3.5" /> Export CSV
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-[#e6e3dc] bg-white p-5">
-                  <p className="text-xs font-semibold text-[#2563eb]">Current period ({dateRange.toUpperCase()})</p>
-                  <dl className="mt-3 space-y-2 text-sm">
-                    <div className="flex justify-between"><dt className="text-slate-600">Income</dt><dd className="font-mono font-semibold text-[#059669]">{formatINR(summary.income)}</dd></div>
-                    <div className="flex justify-between"><dt className="text-slate-600">Expenses</dt><dd className="font-mono font-semibold">{formatINR(summary.expenses)}</dd></div>
-                    <div className="flex justify-between border-t pt-2"><dt className="font-semibold">Net</dt><dd className="font-mono font-bold">{formatINR(summary.netCashFlow, true)}</dd></div>
+              <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
+                <div className="aether-plane rounded-sm p-6">
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">Current period ({dateRange.toUpperCase()})</p>
+                  <dl className="mt-5 space-y-3 text-sm">
+                    <div className="flex justify-between"><dt className="text-[var(--aether-muted)]">Income</dt><dd className="font-mono font-bold tabular-nums text-[#046C4E] dark:text-[#18D39E]">{formatINR(summary.income)}</dd></div>
+                    <div className="flex justify-between"><dt className="text-[var(--aether-muted)]">Expenses</dt><dd className="font-mono font-bold tabular-nums">{formatINR(summary.expenses)}</dd></div>
+                    <div className="flex justify-between border-t border-[var(--aether-line)] pt-3"><dt className="font-semibold">Net cash flow</dt><dd className="font-mono text-lg font-bold tabular-nums">{formatINR(summary.netCashFlow, true)}</dd></div>
                   </dl>
                 </div>
-                <div className="rounded-xl border border-[#e6e3dc] bg-white p-5">
-                  <p className="text-xs font-semibold text-slate-500">Previous period comparison</p>
-                  <dl className="mt-3 space-y-2 text-sm">
-                    <div className="flex justify-between"><dt className="text-slate-600">Income</dt><dd className="font-mono font-semibold">{formatINR(prevPeriodSummary.income)}</dd></div>
-                    <div className="flex justify-between"><dt className="text-slate-600">Expenses</dt><dd className="font-mono font-semibold">{formatINR(prevPeriodSummary.expenses)}</dd></div>
-                    <div className="flex justify-between border-t pt-2"><dt className="font-semibold">Net</dt><dd className="font-mono font-bold">{formatINR(prevPeriodSummary.income - prevPeriodSummary.expenses, true)}</dd></div>
+                <div className="aether-plane rounded-sm p-6">
+                  <p className="text-xs font-medium text-[var(--aether-muted)]">Previous period comparison</p>
+                  <dl className="mt-5 space-y-3 text-sm">
+                    <div className="flex justify-between"><dt className="text-[var(--aether-muted)]">Income</dt><dd className="font-mono font-bold tabular-nums">{formatINR(prevPeriodSummary.income)}</dd></div>
+                    <div className="flex justify-between"><dt className="text-[var(--aether-muted)]">Expenses</dt><dd className="font-mono font-bold tabular-nums">{formatINR(prevPeriodSummary.expenses)}</dd></div>
+                    <div className="flex justify-between border-t border-[var(--aether-line)] pt-3"><dt className="font-semibold">Net cash flow</dt><dd className="font-mono text-lg font-bold tabular-nums">{formatINR(prevPeriodSummary.income - prevPeriodSummary.expenses, true)}</dd></div>
                   </dl>
                 </div>
               </div>
@@ -1007,85 +1382,113 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
 
           {/* CASH-FLOW PLANNER */}
           {section === 'planner' && (
-            <div className="space-y-5">
-              <div>
-                <h1 className="font-display text-2xl font-bold text-[#0d1b2a]">{t.pPlanner}</h1>
-                <p className="mt-1 text-xs text-slate-500">Projection only — calculated strictly from recorded transactions, unpaid bills, and active recurring schedules.</p>
+            <div className="space-y-8">
+              <div className="border-b border-[var(--aether-line)] pb-5">
+                <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">{t.personal}</p>
+                <h1 className="mt-1 text-3xl font-bold tracking-[-0.025em] text-[var(--aether-ink)]">{t.pPlanner}</h1>
+                <p className="mt-1.5 text-xs text-[var(--aether-muted)]">
+                  Projection calculated strictly from recorded transactions, unpaid bills, and active recurring schedules.
+                </p>
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-[#e6e3dc] bg-white p-5">
-                  <p className="text-xs text-slate-500">Recorded cash balance</p>
-                  <p className="mt-2 font-mono text-2xl font-bold">{formatINR(summary.totalCashBalance)}</p>
+              <div className="grid grid-cols-1 gap-8 border-b border-[var(--aether-line)] pb-8 lg:grid-cols-12">
+                <div className="lg:col-span-5">
+                  <p className="text-xs font-medium text-[#2453D6] dark:text-[#4D7CFF]">Projected balance (30 days)</p>
+                  <p className="mt-2 font-mono text-4xl font-bold tracking-tight tabular-nums text-[var(--aether-ink)] sm:text-5xl">
+                    {formatINR(summary.projectedBalanceAfterBills)}
+                  </p>
                 </div>
-                <div className="rounded-xl border border-[#e6e3dc] bg-white p-5">
-                  <p className="text-xs text-slate-500">+ Est. recurring income (30d)</p>
-                  <p className="mt-2 font-mono text-2xl font-bold text-[#059669]">{formatINR(summary.projectedRecurringIncome30d)}</p>
-                </div>
-                <div className="rounded-xl border border-[#e6e3dc] bg-white p-5">
-                  <p className="text-xs text-slate-500">− Bills &amp; recurring expenses</p>
-                  <p className="mt-2 font-mono text-2xl font-bold text-amber-700">{formatINR(summary.upcomingBillsTotal + summary.projectedRecurringExpenses30d)}</p>
-                </div>
-                <div className="rounded-xl border border-[#dbeafe] bg-[#eff6ff] p-5">
-                  <p className="text-xs font-semibold text-[#1d4ed8]">Projected balance (30d)</p>
-                  <p className="mt-2 font-mono text-2xl font-bold text-[#0d1b2a]">{formatINR(summary.projectedBalanceAfterBills)}</p>
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-3 lg:col-span-7">
+                  <div className="border-t border-[var(--aether-line-strong)] pt-3">
+                    <p className="text-[11px] text-[var(--aether-muted)]">Recorded cash balance</p>
+                    <p className="mt-1 font-mono text-xl font-bold tabular-nums">{formatINR(summary.totalCashBalance)}</p>
+                  </div>
+                  <div className="border-t border-[#18D39E]/50 pt-3">
+                    <p className="text-[11px] text-[var(--aether-muted)]">+ Est. recurring income</p>
+                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#046C4E] dark:text-[#18D39E]">{formatINR(summary.projectedRecurringIncome30d)}</p>
+                  </div>
+                  <div className="border-t border-[#F5A623]/50 pt-3">
+                    <p className="text-[11px] text-[var(--aether-muted)]">− Bills &amp; recurring spend</p>
+                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#B45309] dark:text-[#F5A623]">{formatINR(summary.upcomingBillsTotal + summary.projectedRecurringExpenses30d)}</p>
+                  </div>
                 </div>
               </div>
-              <div className="rounded-xl border border-[#e6e3dc] bg-white p-5 text-xs leading-relaxed text-slate-600">
-                <p className="font-semibold text-[#0d1b2a]">Assumptions used in this projection</p>
-                <p className="mt-1">Daily recurring items multiply by 30, weekly by 4, and monthly by 1. Unpaid bills are subtracted once. External bank balances, taxes, and unrecorded cash are excluded.</p>
-              </div>
+              <p className="max-w-2xl text-xs leading-relaxed text-[var(--aether-muted)]">
+                Assumptions: daily recurring items multiply by 30, weekly by 4, and monthly by 1. Unpaid bills are subtracted once. External bank balances, taxes, and unrecorded cash are excluded.
+              </p>
             </div>
           )}
 
-          {/* Subtle Workspace Management Footer */}
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#e6e3dc] pt-5 text-xs text-slate-500">
+          {/* Subtle Architectural Workspace Footer */}
+          <footer className="mt-14 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--aether-line)] pt-5 text-xs text-[var(--aether-muted)]">
             <span>Personal workspace · Isolated from Business · Currency: {profile.currency}</span>
-            <button type="button" onClick={() => setConfirmDeleteWs(true)} className="font-medium text-red-600 hover:underline">
+            <button type="button" onClick={() => setConfirmDeleteWs(true)} className="font-medium text-[var(--aether-danger)] hover:underline">
               {t.deleteWorkspace}
             </button>
-          </div>
+          </footer>
         </main>
       </div>
 
-      {/* Mobile Bottom Nav */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-[#e6e3dc] bg-white px-1 py-1.5 md:hidden">
-        <button type="button" onClick={() => onNavigateSection('dashboard')} className={`flex flex-1 flex-col items-center py-1 text-[10px] font-medium ${section === 'dashboard' ? 'text-[#2563eb]' : 'text-slate-500'}`}><LayoutDashboard className="h-4 w-4" /> Home</button>
-        <button type="button" onClick={() => onNavigateSection('transactions')} className={`flex flex-1 flex-col items-center py-1 text-[10px] font-medium ${section === 'transactions' ? 'text-[#2563eb]' : 'text-slate-500'}`}><ListOrdered className="h-4 w-4" /> Ledger</button>
-        <button type="button" onClick={() => onNavigateSection('bills')} className={`flex flex-1 flex-col items-center py-1 text-[10px] font-medium ${section === 'bills' ? 'text-[#2563eb]' : 'text-slate-500'}`}><CalendarClock className="h-4 w-4" /> Bills</button>
-        <button type="button" onClick={() => setOrliOpen(true)} className="flex flex-1 flex-col items-center py-1 text-[10px] font-medium text-[#2563eb]"><Sparkles className="h-4 w-4" /> Orli</button>
-      </nav>
+      {/* Toast Feedback */}
+      {toast && (
+        <div role="status" className="print:hidden fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-sm border border-[var(--aether-line-strong)] bg-[#060A12] px-4 py-2 text-xs font-medium text-white shadow-xl lg:bottom-6">
+          <CheckCircle2 className="h-3.5 w-3.5 text-[#18D39E]" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Command Center (Ctrl+K / Cmd+K) */}
+      <CommandCenter
+        open={commandOpen}
+        workspaceLabel={t.personal}
+        accent="personal"
+        items={commandItems}
+        onClose={() => setCommandOpen(false)}
+        onAskOrli={(q) => {
+          setOrliPreset(q);
+          setOrliOpen(true);
+        }}
+      />
+
+      {/* Guided Walkthrough */}
+      <GuidedTourModal
+        open={tourOpen}
+        workspaceLabel={t.personal}
+        accent="personal"
+        steps={tourSteps}
+        onClose={() => setTourOpen(false)}
+      />
 
       {/* Add / Edit Transaction Modal */}
       {txModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d1b2a]/50 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleSaveTx} className="w-full max-w-md space-y-4 rounded-xl border border-[#e6e3dc] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#0d1b2a]">{editingTx ? 'Edit transaction' : txType === 'income' ? t.moneyReceived : t.moneySpent}</h2>
-              <button type="button" onClick={() => setTxModalOpen(false)} className="p-1 text-slate-400"><X className="h-4 w-4" /></button>
+        <div className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-[#060A12]/70 p-4" role="dialog" aria-modal="true">
+          <form onSubmit={handleSaveTx} className="aether-plane-float aether-route-in w-full max-w-md space-y-4 rounded-sm p-6">
+            <div className="flex items-center justify-between border-b border-[var(--aether-line)] pb-3">
+              <h2 className="text-lg font-semibold tracking-[-0.02em] text-[var(--aether-ink)]">{editingTx ? 'Edit transaction' : txType === 'income' ? t.moneyReceived : t.moneySpent}</h2>
+              <button type="button" onClick={() => setTxModalOpen(false)} aria-label="Close modal" className="rounded-sm p-1 text-[var(--aether-muted)] hover:text-[var(--aether-ink)]"><X className="h-4 w-4" /></button>
             </div>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#f3f1ec] p-1">
-              <button type="button" onClick={() => setTxType('income')} className={`min-h-[36px] rounded text-xs font-semibold ${txType === 'income' ? 'bg-[#059669] text-white' : 'text-slate-600'}`}>{t.moneyReceived}</button>
-              <button type="button" onClick={() => setTxType('expense')} className={`min-h-[36px] rounded text-xs font-semibold ${txType === 'expense' ? 'bg-[#2563eb] text-white' : 'text-slate-600'}`}>{t.moneySpent}</button>
+            <div className="grid grid-cols-2 border border-[var(--aether-line)]">
+              <button type="button" onClick={() => setTxType('income')} className={`min-h-[38px] text-xs font-semibold ${txType === 'income' ? 'bg-[#046C4E] text-white dark:bg-[#18D39E] dark:text-[#060A12]' : 'text-[var(--aether-muted)]'}`}>{t.moneyReceived}</button>
+              <button type="button" onClick={() => setTxType('expense')} className={`min-h-[38px] text-xs font-semibold ${txType === 'expense' ? 'bg-[#2453D6] text-white dark:bg-[#4D7CFF]' : 'text-[var(--aether-muted)]'}`}>{t.moneySpent}</button>
             </div>
-            <input type="number" min="0.01" step="0.01" required value={txAmount} onChange={(e) => setTxAmount(e.target.value)} placeholder="Amount (₹)" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 font-mono text-sm" />
-            <input type="text" required value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="Description" className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
+            <input type="number" min="0.01" step="0.01" required value={txAmount} onChange={(e) => setTxAmount(e.target.value)} placeholder="Amount (₹)" className={`${inputCls} font-mono`} />
+            <input type="text" required value={txDesc} onChange={(e) => setTxDesc(e.target.value)} placeholder="Description" className={inputCls} />
             <div className="grid grid-cols-2 gap-2">
-              <select value={txCat} onChange={(e) => setTxCat(e.target.value)} className="min-h-[42px] rounded-lg border border-[#e6e3dc] bg-white px-3 text-sm">
+              <select value={txCat} onChange={(e) => setTxCat(e.target.value)} className={selectCls}>
                 {PERSONAL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
-              <select value={txMode} onChange={(e) => setTxMode(e.target.value as PaymentModePersonal)} className="min-h-[42px] rounded-lg border border-[#e6e3dc] bg-white px-3 text-sm">
+              <select value={txMode} onChange={(e) => setTxMode(e.target.value as PaymentModePersonal)} className={selectCls}>
                 <option value="UPI">UPI</option><option value="Cash">Cash</option><option value="Bank">Bank</option><option value="Card">Card</option>
               </select>
             </div>
-            <input type="date" required value={txDate} onChange={(e) => setTxDate(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-[#e6e3dc] px-3 text-sm" />
-            <button type="submit" disabled={busy} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#2563eb] text-sm font-semibold text-white disabled:opacity-50">
+            <input type="date" required value={txDate} onChange={(e) => setTxDate(e.target.value)} className={inputCls} />
+            <button type="submit" disabled={busy} className="aether-press inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-sm bg-[#2453D6] text-sm font-semibold text-white hover:bg-[#1d44b4] disabled:opacity-50 dark:bg-[#4D7CFF]">
               <Plus className="h-4 w-4" /> {editingTx ? 'Save changes' : 'Save entry'}
             </button>
           </form>
         </div>
       )}
 
-      {/* Orli strictly scoped to Personal */}
+      {/* Orli — Aether Intelligence (strictly scoped to Personal) */}
       <OrliDrawer
         open={orliOpen}
         workspace="personal"
@@ -1117,6 +1520,7 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
             paymentMode: (entry.paymentMode as PaymentModePersonal) || 'UPI',
           });
           await onRefresh();
+          showToast('Orli entry saved to ledger');
         }}
       />
 
@@ -1127,7 +1531,7 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
         confirmLabel="Delete"
         destructive
         onConfirm={() => {
-          if (deleteTxTarget) void runAction(async () => { await deletePersonalTransaction(uid, deleteTxTarget.id); setDeleteTxTarget(null); });
+          if (deleteTxTarget) void runAction(async () => { await deletePersonalTransaction(uid, deleteTxTarget.id); setDeleteTxTarget(null); }, 'Transaction deleted');
         }}
         onCancel={() => setDeleteTxTarget(null)}
       />
@@ -1138,7 +1542,7 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
         body={`Post "${confirmRecPost?.title || ''}" (${formatINR(confirmRecPost?.amount || 0)}) to your Personal transactions and advance its next due date?`}
         confirmLabel="Confirm & post"
         onConfirm={() => {
-          if (confirmRecPost) void runAction(async () => { await confirmPostRecurringAtomic(uid, confirmRecPost); setConfirmRecPost(null); });
+          if (confirmRecPost) void runAction(async () => { await confirmPostRecurringAtomic(uid, confirmRecPost); setConfirmRecPost(null); }, 'Recurring entry posted');
         }}
         onCancel={() => setConfirmRecPost(null)}
       />
