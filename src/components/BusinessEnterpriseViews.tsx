@@ -479,7 +479,7 @@ export const BusinessEnterpriseViews: React.FC<BusinessEnterpriseProps> = (props
     return (
       <div className="space-y-4">
         <h1 className="font-display text-2xl font-bold text-[#0B1220] dark:text-[#F4F7FF]">Audit History</h1>
-        <p className="text-xs text-slate-500 dark:text-[#9BAAC0]">Append-only record log (updates and deletes blocked by Firestore security rules).</p>
+        <p className="text-xs text-slate-500 dark:text-[#9BAAC0]">Append-only record log (server-enforced owner-isolated record log).</p>
         {props.auditLogs.length === 0 ? (
           <EmptyState accent="emerald" icon={History} title="No audit events yet" description="Actions such as creating products, completing sales, repayments, and approvals are logged automatically." />
         ) : (

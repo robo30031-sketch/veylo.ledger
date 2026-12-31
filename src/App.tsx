@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { AlertCircle, Loader2, RefreshCw, WifiOff } from 'lucide-react';
-import { auth, testConnection } from './lib/firebase';
+import { AuthUser, getCurrentUser, logOutSession, testConnection } from './lib/authClient';
 import {
   BusinessCategory,
   BusinessLevel,
@@ -44,6 +43,11 @@ const VALID_PERSONAL_SECTIONS: PersonalSection[] = [
   'recurring',
   'reports',
   'planner',
+  'future',
+  'guardian',
+  'intelligence',
+  'sandbox',
+  'dna',
   'simple',
 ];
 
@@ -69,6 +73,11 @@ const VALID_BUSINESS_SECTIONS: BusinessSection[] = [
   'consolidated',
   'audit',
   'scenarios',
+  'future',
+  'guardian',
+  'intelligence',
+  'sandbox',
+  'dna',
   'settings',
 ];
 
@@ -211,7 +220,7 @@ function VelyoLedgerRoot() {
 
   const [onlineStatus, setOnlineStatus] = useState<{ online: boolean; message?: string }>({ online: true });
   const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
 
   // Strictly isolated workspace state (never loaded together)
   const [personalProfile, setPersonalProfile] = useState<PersonalProfile | null>(null);
@@ -256,20 +265,36 @@ function VelyoLedgerRoot() {
   }, [checkConnection]);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (!nextUser) {
-        setPersonalProfile(null);
-        setPersonalData(EMPTY_PERSONAL);
-        setPersonalLoadedUid(null);
-        setBusinessProfile(null);
-        setBusinessData(EMPTY_BUSINESS);
-        setBusinessLoadedUid(null);
-        setWorkspaceError(null);
-      }
-    });
-    return () => unsub();
+    let active = true;
+    getCurrentUser()
+      .then((nextUser) => {
+        if (!active) return;
+        setUser(nextUser);
+        setAuthReady(true);
+        if (!nextUser) {
+          setPersonalProfile(null);
+          setPersonalData(EMPTY_PERSONAL);
+          setPersonalLoadedUid(null);
+          setBusinessProfile(null);
+          setBusinessData(EMPTY_BUSINESS);
+          setBusinessLoadedUid(null);
+          setWorkspaceError(null);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+        setAuthReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAuthSuccess = useCallback((nextUser: AuthUser) => {
+    setUser(nextUser);
+    setAuthReady(true);
+    setWorkspaceError(null);
   }, []);
 
   useEffect(() => {
@@ -503,7 +528,14 @@ function VelyoLedgerRoot() {
   };
 
   const handleLogout = async () => {
-    await signOut(auth);
+    await logOutSession();
+    setUser(null);
+    setPersonalProfile(null);
+    setPersonalData(EMPTY_PERSONAL);
+    setPersonalLoadedUid(null);
+    setBusinessProfile(null);
+    setBusinessData(EMPTY_BUSINESS);
+    setBusinessLoadedUid(null);
     navigate('/', true);
   };
 
@@ -641,6 +673,7 @@ function VelyoLedgerRoot() {
           defaultDisplayName={user?.displayName || ''}
           authErrorExternal={workspaceError || undefined}
           onNavigate={navigate}
+          onAuthSuccess={handleAuthSuccess}
           onSelectBusinessLevel={handleSelectBusinessLevel}
           onChangeLanguage={handleChangeLanguage}
           onToggleTheme={toggleTheme}
@@ -770,6 +803,7 @@ function VelyoLedgerRoot() {
         selectedBusinessLevel={selectedBusinessLevel}
         defaultDisplayName={user?.displayName || ''}
         onNavigate={navigate}
+        onAuthSuccess={handleAuthSuccess}
         onSelectBusinessLevel={handleSelectBusinessLevel}
         onChangeLanguage={handleChangeLanguage}
         onToggleTheme={toggleTheme}

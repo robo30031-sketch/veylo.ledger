@@ -2,5 +2,5 @@
   "name": "VELYO.LEDGER",
   "description": "Your world. Your wealth. Your way. One intelligent platform. Two independent financial worlds. Designed for every individual and every business.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

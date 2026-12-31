@@ -139,6 +139,21 @@ import {
   CommitmentItem,
 } from './AetherVisualizations';
 
+import {
+  buildBusinessInvestigationContext,
+  computeBusinessFutureProjection,
+  computeFinancialDnaBusiness,
+  runLedgerGuardianBusiness,
+  runLocalBusinessInvestigation,
+} from '../utils/intelligenceEngine';
+import {
+  DecisionSandboxView,
+  FinancialDnaView,
+  FutureSimulatorView,
+  LedgerGuardianView,
+  VeyloIntelligenceView,
+} from './IntelligenceSuite';
+
 export type BusinessSection =
   | 'dashboard'
   | 'pos'
@@ -161,6 +176,11 @@ export type BusinessSection =
   | 'consolidated'
   | 'audit'
   | 'scenarios'
+  | 'future'
+  | 'guardian'
+  | 'intelligence'
+  | 'sandbox'
+  | 'dna'
   | 'settings';
 
 interface BusinessAppProps {
@@ -588,6 +608,13 @@ export const BusinessApp: React.FC<BusinessAppProps> = ({
       { id: 'audit' as BusinessSection, label: t.bAudit, icon: History },
       { id: 'scenarios' as BusinessSection, label: t.bScenarios, icon: Sliders },
     ];
+    const intelligenceNav = [
+      { id: 'future' as BusinessSection, label: 'Future Simulator', icon: Sliders },
+      { id: 'guardian' as BusinessSection, label: 'Ledger Guardian', icon: ShieldCheck },
+      { id: 'intelligence' as BusinessSection, label: 'Veylo Intelligence', icon: FileText },
+      { id: 'sandbox' as BusinessSection, label: 'Decision Sandbox', icon: Scale },
+      { id: 'dna' as BusinessSection, label: 'Financial DNA', icon: PieChart },
+    ];
     const groups = [{ title: t.smallShop, items: core }];
     if (profile.level === 'business' || profile.level === 'enterprise') {
       groups.push({ title: t.mediumBusiness, items: medium });
@@ -595,6 +622,7 @@ export const BusinessApp: React.FC<BusinessAppProps> = ({
     if (profile.level === 'enterprise') {
       groups.push({ title: t.largeEnterprise, items: ent });
     }
+    groups.push({ title: 'Intelligence', items: intelligenceNav });
     return groups;
   }, [profile.level, t]);
 
@@ -652,6 +680,45 @@ export const BusinessApp: React.FC<BusinessAppProps> = ({
     })),
   ], [allNavItems, products, customers, invoices]);
 
+  const guardianFindings = useMemo(
+    () =>
+      runLedgerGuardianBusiness({
+        invoices,
+        expenses,
+        products,
+        supplierBills,
+        auditLogs,
+        referenceDate: refDate,
+      }),
+    [invoices, expenses, products, supplierBills, auditLogs, refDate]
+  );
+
+  const dnaReport = useMemo(
+    () =>
+      computeFinancialDnaBusiness({
+        invoices,
+        expenses,
+        products,
+        supplierBills,
+        guardianCount: guardianFindings.length,
+        referenceDate: refDate,
+      }),
+    [invoices, expenses, products, supplierBills, guardianFindings.length, refDate]
+  );
+
+  const investigationCtx = useMemo(
+    () =>
+      buildBusinessInvestigationContext({
+        invoices,
+        expenses,
+        customers,
+        supplierBills,
+        products,
+        referenceDate: refDate,
+      }),
+    [invoices, expenses, customers, supplierBills, products, refDate]
+  );
+
   const spatialItems: SpatialNavItem[] = useMemo(() => {
     const core: SpatialNavItem[] = [
       { id: 'dashboard', label: t.bDashboard, description: 'Cash, streams, and priorities', group: t.smallShop, symbol: <RailGlyphs.Horizon /> },
@@ -684,9 +751,23 @@ export const BusinessApp: React.FC<BusinessAppProps> = ({
         { id: 'scenarios', label: t.bScenarios, description: 'What-if margin planner', group: t.largeEnterprise, symbol: <RailGlyphs.Compass /> }
       );
     }
-    core.push({ id: 'settings', label: 'Settings', description: 'Business profile & scale level', group: 'Workspace', symbol: <RailGlyphs.Settings /> });
+    core.push(
+      { id: 'future', label: 'Future Simulator', description: '30/60/90-day cash & dues forecast', group: 'Intelligence', symbol: <RailGlyphs.Forecast /> },
+      {
+        id: 'guardian',
+        label: 'Ledger Guardian',
+        description: 'Read-only cost & duplicate monitor',
+        group: 'Intelligence',
+        symbol: <RailGlyphs.Guardian />,
+        badgeCount: guardianFindings.length,
+      },
+      { id: 'intelligence', label: 'Veylo Intelligence', description: 'Groq commercial investigation desk', group: 'Intelligence', symbol: <RailGlyphs.Investigate /> },
+      { id: 'sandbox', label: 'Decision Sandbox', description: 'Isolated expense & EMI simulator', group: 'Intelligence', symbol: <RailGlyphs.Sandbox /> },
+      { id: 'dna', label: 'Financial DNA', description: 'Margins, collection & audit habits', group: 'Intelligence', symbol: <RailGlyphs.Dna /> },
+      { id: 'settings', label: 'Settings', description: 'Business profile & scale level', group: 'Workspace', symbol: <RailGlyphs.Settings /> }
+    );
     return core;
-  }, [profile.level, t, lowStockProducts.length, supplierBills, approvals]);
+  }, [profile.level, t, lowStockProducts.length, supplierBills, approvals, guardianFindings.length]);
 
   const tourSteps: TourStep[] = [
     {
@@ -1745,6 +1826,94 @@ export const BusinessApp: React.FC<BusinessAppProps> = ({
       );
     }
 
+    if (section === 'future') {
+      return (
+        <FutureSimulatorView
+          workspace="business"
+          customerDuesAvailable={summary.outstandingCustomerDues}
+          computeProjection={(horizon, inputs) =>
+            computeBusinessFutureProjection({
+              invoices,
+              expenses,
+              khataEntries,
+              customers,
+              supplierBills,
+              inputs,
+              horizon,
+              referenceDate: refDate,
+            })
+          }
+          primaryActionLabel="Open POS Sale"
+          onPrimaryAction={() => onNavigateSection('pos')}
+        />
+      );
+    }
+
+    if (section === 'guardian') {
+      return (
+        <LedgerGuardianView
+          workspace="business"
+          findings={guardianFindings}
+          onNavigate={(target) => {
+            const valid: BusinessSection[] = ['dashboard', 'pos', 'products', 'movements', 'khata', 'suppliers', 'bills', 'invoices', 'expenses', 'reports', 'audit'];
+            onNavigateSection(valid.includes(target as BusinessSection) ? (target as BusinessSection) : 'expenses');
+          }}
+        />
+      );
+    }
+
+    if (section === 'intelligence') {
+      return (
+        <VeyloIntelligenceView
+          workspace="business"
+          language={language}
+          contextSummary={investigationCtx}
+          runLocalFallback={(q) => runLocalBusinessInvestigation(q, investigationCtx)}
+          suggestedPrompts={[
+            'How did sales revenue and operating costs change vs the previous 30 days?',
+            'How much cash is currently tied up in Khata customer dues?',
+            'Summarize supplier payables and low stock risks.',
+          ]}
+        />
+      );
+    }
+
+    if (section === 'sandbox') {
+      return (
+        <DecisionSandboxView
+          workspace="business"
+          startingCash={summary.availableCash}
+          monthlyInflow={summary.salesRevenue}
+          monthlyOutflow={summary.operatingExpenses}
+          defaultCategories={EXPENSE_CATEGORIES}
+          onCommitRealTransaction={async (payload) => {
+            await runAction(async () => {
+              await addOperatingExpense(uid, actorName, {
+                category: payload.category,
+                description: `${payload.label} (from Decision Sandbox)`,
+                amount: payload.amount,
+                date: payload.date,
+                paymentMode: 'Cash',
+                locationId: locations[0]?.id || 'main',
+                department: departments[0]?.name || 'General',
+              });
+            }, 'Operating expense recorded in your Business ledger.');
+          }}
+        />
+      );
+    }
+
+    if (section === 'dna') {
+      return (
+        <FinancialDnaView
+          workspace="business"
+          report={dnaReport}
+          primaryActionLabel="Open POS Sale"
+          onPrimaryAction={() => onNavigateSection('pos')}
+        />
+      );
+    }
+
     // Settings & Business Level change without losing records
     return (
       <form
@@ -1975,7 +2144,7 @@ export const BusinessApp: React.FC<BusinessAppProps> = ({
         onClose={() => setOrliOpen(false)}
         onPersistMessage={async (role, text, source) => {
           await saveBusinessOrliMessage(uid, { role, text, source });
-          await onRefresh();
+          void onRefresh().catch(() => {});
         }}
         onLocalFallback={(q) => answerBusinessOrliLocal(q, orliContext, language)}
         onConfirmProposal={handleOrliConfirmProposal}

@@ -5,7 +5,7 @@ export const es: AppText = {
   heroSupport:
     'Una plataforma inteligente. Dos mundos financieros independientes. Diseñada para cada persona y cada negocio.',
   heroEyebrow: 'Personal · Negocios · Inteligencia Orli',
-  footerIsolationNote: 'Autenticación Firebase · Esquemas Personal y Negocios aislados',
+  footerIsolationNote: 'Cuentas privadas · Esquemas Personal y Negocios aislados',
   personalEyebrow: '01 · Libro personal',
   businessEyebrow: '02 · Libro comercial',
   personalHighlights: 'Modo simple · Presupuestos · Metas',
@@ -121,7 +121,7 @@ export const fr: AppText = {
   heroSupport:
     'Une plateforme intelligente. Deux univers financiers indépendants. Conçue pour chaque individu et chaque entreprise.',
   heroEyebrow: 'Personnel · Entreprise · Intelligence Orli',
-  footerIsolationNote: 'Authentification Firebase · Bases Personnel et Entreprise isolées',
+  footerIsolationNote: 'Comptes privés · Bases Personnel et Entreprise isolées',
   personalEyebrow: '01 · Grand livre personnel',
   businessEyebrow: '02 · Grand livre commercial',
   personalHighlights: 'Mode simple · Budgets · Objectifs',
@@ -237,7 +237,7 @@ export const de: AppText = {
   heroSupport:
     'Eine intelligente Plattform. Zwei unabhängige Finanzwelten. Entwickelt für jede Person und jedes Unternehmen.',
   heroEyebrow: 'Privat · Unternehmen · Orli Intelligenz',
-  footerIsolationNote: 'Firebase-Authentifizierung · Getrennte Privat- & Unternehmensdaten',
+  footerIsolationNote: 'Private Konten · Getrennte Privat- & Unternehmensdaten',
   personalEyebrow: '01 · Privates Buch',
   businessEyebrow: '02 · Geschäftsbuch',
   personalHighlights: 'Einfacher Modus · Budgets · Ziele',
@@ -353,7 +353,7 @@ export const pt: AppText = {
   heroSupport:
     'Uma plataforma inteligente. Dois mundos financeiros independentes. Feita para cada pessoa e cada negócio.',
   heroEyebrow: 'Pessoal · Negócios · Inteligência Orli',
-  footerIsolationNote: 'Autenticação Firebase · Bancos Pessoal e Negócios isolados',
+  footerIsolationNote: 'Contas privadas · Bancos Pessoal e Negócios isolados',
   personalEyebrow: '01 · Livro pessoal',
   businessEyebrow: '02 · Livro comercial',
   personalHighlights: 'Modo simples · Orçamentos · Metas',
@@ -469,7 +469,7 @@ export const ja: AppText = {
   heroSupport:
     'ひとつの知的なプラットフォーム。ふたつの独立した金融の世界。すべての個人とすべてのビジネスのために。',
   heroEyebrow: '個人 · ビジネス · Orliインテリジェンス',
-  footerIsolationNote: 'Firebase認証 · 個人とビジネスを完全に分離したデータベース',
+  footerIsolationNote: 'プライベートアカウント · 個人とビジネスを完全に分離したデータベース',
   personalEyebrow: '01 · 個人台帳',
   businessEyebrow: '02 · 事業台帳',
   personalHighlights: 'シンプルモード · 予算 · 目標',

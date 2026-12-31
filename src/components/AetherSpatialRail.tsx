@@ -173,6 +173,36 @@ export const RailGlyphs = {
       <path d="M4 12.5l8 4 8-4M4 16.5l8 4 8-4" />
     </svg>
   ),
+  Forecast: () => (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="M4 18V6M4 18h16" />
+      <path d="M4 14c4-1 5-6 9-5s4-3 7-4" />
+      <path d="M4 16c4 0 7-2 16-4" strokeDasharray="2.5 2.5" />
+    </svg>
+  ),
+  Guardian: () => (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z" />
+      <path d="M12 8v4M12 15.5h.01" />
+    </svg>
+  ),
+  Investigate: () => (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z" />
+    </svg>
+  ),
+  Sandbox: () => (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" />
+      <path d="M7.5 15h9" />
+    </svg>
+  ),
+  Dna: () => (
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="M6 4c0 6 12 6 12 16M18 4c0 6-12 6-12 16" />
+      <path d="M8.5 8h7M9 12h6M8.5 16h7" />
+    </svg>
+  ),
 };
 
 export const AetherSpatialRail: React.FC<AetherSpatialRailProps> = ({
@@ -294,13 +324,16 @@ export const AetherSpatialRail: React.FC<AetherSpatialRailProps> = ({
 
         {/* Geometric destination symbols */}
         <nav className="flex flex-1 flex-col items-center gap-1 overflow-y-auto py-5" aria-label="Workspace views">
-          {items.slice(0, 10).map((item) => {
+          {items.slice(0, 15).map((item) => {
             const active = activeId === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onSelect(item.id)}
+                onClick={() => {
+                  onSelect(item.id);
+                  setExpanded(false);
+                }}
                 onFocus={() => setExpanded(true)}
                 aria-label={item.label}
                 aria-current={active ? 'page' : undefined}
@@ -321,14 +354,14 @@ export const AetherSpatialRail: React.FC<AetherSpatialRailProps> = ({
               </button>
             );
           })}
-          {items.length > 10 && (
+          {items.length > 15 && (
             <button
               type="button"
               onClick={() => setExpanded(true)}
               aria-label={`View all ${items.length} destinations`}
               className="mt-1 flex h-8 w-10 items-center justify-center text-[11px] font-mono text-[var(--aether-muted)] hover:text-[var(--aether-ink)]"
             >
-              +{items.length - 10}
+              +{items.length - 15}
             </button>
           )}
         </nav>

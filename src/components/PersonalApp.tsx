@@ -86,6 +86,21 @@ import {
   CommitmentItem,
 } from './AetherVisualizations';
 
+import {
+  buildPersonalInvestigationContext,
+  computeFinancialDnaPersonal,
+  computePersonalFutureProjection,
+  runLedgerGuardianPersonal,
+  runLocalPersonalInvestigation,
+} from '../utils/intelligenceEngine';
+import {
+  DecisionSandboxView,
+  FinancialDnaView,
+  FutureSimulatorView,
+  LedgerGuardianView,
+  VeyloIntelligenceView,
+} from './IntelligenceSuite';
+
 export type PersonalSection =
   | 'dashboard'
   | 'transactions'
@@ -95,6 +110,11 @@ export type PersonalSection =
   | 'recurring'
   | 'reports'
   | 'planner'
+  | 'future'
+  | 'guardian'
+  | 'intelligence'
+  | 'sandbox'
+  | 'dna'
   | 'simple';
 
 interface PersonalAppProps {
@@ -443,6 +463,42 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
     showToast('CSV exported');
   };
 
+  const guardianFindings = useMemo(
+    () =>
+      runLedgerGuardianPersonal({
+        transactions,
+        budgets,
+        bills,
+        referenceDate: refDate,
+      }),
+    [transactions, budgets, bills, refDate]
+  );
+
+  const dnaReport = useMemo(
+    () =>
+      computeFinancialDnaPersonal({
+        transactions,
+        budgets,
+        bills,
+        goals,
+        guardianCount: guardianFindings.length,
+        referenceDate: refDate,
+      }),
+    [transactions, budgets, bills, goals, guardianFindings.length, refDate]
+  );
+
+  const investigationCtx = useMemo(
+    () =>
+      buildPersonalInvestigationContext({
+        transactions,
+        bills,
+        goals,
+        budgets,
+        referenceDate: refDate,
+      }),
+    [transactions, bills, goals, budgets, refDate]
+  );
+
   const spatialItems: SpatialNavItem[] = useMemo(
     () => [
       { id: 'dashboard', label: t.pDashboard, description: 'Balance, streams, and commitments', group: 'Overview', symbol: <RailGlyphs.Horizon /> },
@@ -460,8 +516,20 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
       { id: 'recurring', label: t.pRecurring, description: 'Repeating salary, rent, and plans', group: 'Planning', symbol: <RailGlyphs.Flow /> },
       { id: 'reports', label: t.pReports, description: 'Period comparisons and CSV export', group: 'Insights', symbol: <RailGlyphs.Pulse /> },
       { id: 'planner', label: t.pPlanner, description: '30-day forward cash projection', group: 'Insights', symbol: <RailGlyphs.Compass /> },
+      { id: 'future', label: 'Future Simulator', description: '30/60/90-day scenario curves', group: 'Intelligence', symbol: <RailGlyphs.Forecast /> },
+      {
+        id: 'guardian',
+        label: 'Ledger Guardian',
+        description: 'Read-only anomaly & duplicate monitor',
+        group: 'Intelligence',
+        symbol: <RailGlyphs.Guardian />,
+        badgeCount: guardianFindings.length,
+      },
+      { id: 'intelligence', label: 'Veylo Intelligence', description: 'Groq investigation & period analysis', group: 'Intelligence', symbol: <RailGlyphs.Investigate /> },
+      { id: 'sandbox', label: 'Decision Sandbox', description: 'Isolated purchase & EMI simulator', group: 'Intelligence', symbol: <RailGlyphs.Sandbox /> },
+      { id: 'dna', label: 'Financial DNA', description: 'Behavioral habits & monthly evolution', group: 'Intelligence', symbol: <RailGlyphs.Dna /> },
     ],
-    [t, bills]
+    [t, bills, guardianFindings.length]
   );
 
   const commandItems = useMemo<CommandItem[]>(
@@ -1412,10 +1480,93 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
                   </div>
                 </div>
               </div>
-              <p className="max-w-2xl text-xs leading-relaxed text-[var(--aether-muted)]">
-                Assumptions: daily recurring items multiply by 30, weekly by 4, and monthly by 1. Unpaid bills are subtracted once. External bank balances, taxes, and unrecorded cash are excluded.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <p className="max-w-2xl text-xs leading-relaxed text-[var(--aether-muted)]">
+                  Assumptions: daily recurring items multiply by 30, weekly by 4, and monthly by 1. Unpaid bills are subtracted once. External bank balances, taxes, and unrecorded cash are excluded.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection('future')}
+                  className="aether-press min-h-[38px] rounded-sm border border-[#2453D6] px-4 text-xs font-semibold text-[#2453D6] hover:bg-[#2453D6]/10 dark:border-[#4D7CFF] dark:text-[#4D7CFF]"
+                >
+                  Open 30/60/90-day Simulator
+                </button>
+              </div>
             </div>
+          )}
+
+          {section === 'future' && (
+            <FutureSimulatorView
+              workspace="personal"
+              computeProjection={(horizon, inputs) =>
+                computePersonalFutureProjection({
+                  transactions,
+                  bills,
+                  recurring,
+                  inputs,
+                  horizon,
+                  referenceDate: refDate,
+                })
+              }
+              primaryActionLabel="Add Transaction"
+              onPrimaryAction={() => openNewTx('expense')}
+            />
+          )}
+
+          {section === 'guardian' && (
+            <LedgerGuardianView
+              workspace="personal"
+              findings={guardianFindings}
+              onNavigate={(target) => {
+                const valid: PersonalSection[] = ['dashboard', 'transactions', 'budgets', 'goals', 'bills', 'recurring', 'reports', 'planner'];
+                onNavigateSection(valid.includes(target as PersonalSection) ? (target as PersonalSection) : 'transactions');
+              }}
+            />
+          )}
+
+          {section === 'intelligence' && (
+            <VeyloIntelligenceView
+              workspace="personal"
+              language={language}
+              contextSummary={investigationCtx}
+              runLocalFallback={(q) => runLocalPersonalInvestigation(q, investigationCtx)}
+              suggestedPrompts={[
+                'Which spending category changed the most over the last 30 days?',
+                'How do my unpaid bills affect next month’s cash flow?',
+                'Compare my income and expenses against the previous 30 days.',
+              ]}
+            />
+          )}
+
+          {section === 'sandbox' && (
+            <DecisionSandboxView
+              workspace="personal"
+              startingCash={summary.totalCashBalance}
+              monthlyInflow={summary.income}
+              monthlyOutflow={summary.expenses}
+              defaultCategories={PERSONAL_CATEGORIES}
+              onCommitRealTransaction={async (payload) => {
+                await runAction(async () => {
+                  await addPersonalTransaction(uid, {
+                    type: 'expense',
+                    amount: payload.amount,
+                    category: payload.category,
+                    description: `${payload.label} (from Decision Sandbox)`,
+                    date: payload.date,
+                    paymentMode: 'UPI',
+                  });
+                }, 'Transaction recorded in your Personal ledger.');
+              }}
+            />
+          )}
+
+          {section === 'dna' && (
+            <FinancialDnaView
+              workspace="personal"
+              report={dnaReport}
+              primaryActionLabel="Add Transaction"
+              onPrimaryAction={() => openNewTx('expense')}
+            />
           )}
 
           {/* Subtle Architectural Workspace Footer */}
@@ -1506,7 +1657,7 @@ export const PersonalApp: React.FC<PersonalAppProps> = ({
         onClose={() => setOrliOpen(false)}
         onPersistMessage={async (role, text, source) => {
           await savePersonalOrliMessage(uid, { role, text, source });
-          await onRefresh();
+          void onRefresh().catch(() => {});
         }}
         onLocalFallback={(q) => answerPersonalOrliLocal(q, orliContext, language)}
         onConfirmProposal={async (entry: OrliProposedEntry) => {

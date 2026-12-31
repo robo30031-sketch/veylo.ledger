@@ -339,7 +339,7 @@ export interface OrliMessage {
   workspace: 'personal' | 'business';
   role: 'user' | 'assistant';
   text: string;
-  source?: 'gemini' | 'ledger-assistant';
+  source?: 'groq' | 'ledger-assistant';
   payload?: OrliResponsePayload;
   createdAt?: unknown;
 }

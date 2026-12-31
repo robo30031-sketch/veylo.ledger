@@ -7,7 +7,6 @@ import {
   Check,
   Eye,
   EyeOff,
-  Loader2,
   Moon,
   Store,
   Sun,
@@ -17,12 +16,12 @@ import {
 import { AetherAwaken, AetherBrandMark, MagneticButton } from './AetherMotion';
 import { AetherOrliSymbol } from './AetherOrliSymbol';
 import {
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-} from 'firebase/auth';
-import { auth, googleProvider, toFriendlyAuthError } from '../lib/firebase';
+  AuthUser,
+  logInWithEmail,
+  requestPasswordReset,
+  signUpWithEmail,
+  toFriendlyAuthError,
+} from '../lib/authClient';
 import {
   BusinessCategory,
   BusinessLevel,
@@ -51,6 +50,7 @@ interface AuthEntryFlowProps {
   defaultDisplayName: string;
   authErrorExternal?: string;
   onNavigate: (path: string) => void;
+  onAuthSuccess?: (user: AuthUser) => void;
   onSelectBusinessLevel: (level: BusinessLevel) => void;
   onChangeLanguage: (code: string) => void;
   onToggleTheme: () => void;
@@ -84,6 +84,7 @@ export const AuthEntryFlow: React.FC<AuthEntryFlowProps> = ({
   defaultDisplayName,
   authErrorExternal,
   onNavigate,
+  onAuthSuccess,
   onSelectBusinessLevel,
   onChangeLanguage,
   onToggleTheme,
@@ -116,20 +117,6 @@ export const AuthEntryFlow: React.FC<AuthEntryFlowProps> = ({
   const [locationsText, setLocationsText] = useState('');
   const [deptsText, setDeptsText] = useState('');
 
-  const handleGoogleSignIn = async (target: 'personal' | 'business') => {
-    setError('');
-    setNotice('');
-    setBusy(true);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      onNavigate(target === 'personal' ? '/personal/dashboard' : '/business/dashboard');
-    } catch (err) {
-      setError(toFriendlyAuthError(err, language));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleEmailAuth = async (e: React.FormEvent, target: 'personal' | 'business') => {
     e.preventDefault();
     setError('');
@@ -143,8 +130,8 @@ export const AuthEntryFlow: React.FC<AuthEntryFlowProps> = ({
     if (authMode === 'reset') {
       setBusy(true);
       try {
-        await sendPasswordResetEmail(auth, trimmedEmail);
-        setNotice(t.errResetSent);
+        const res = await requestPasswordReset(trimmedEmail);
+        setNotice(res.message || t.errResetSent);
       } catch (err) {
         setError(toFriendlyAuthError(err, language));
       } finally {
@@ -164,11 +151,11 @@ export const AuthEntryFlow: React.FC<AuthEntryFlowProps> = ({
 
     setBusy(true);
     try {
-      if (authMode === 'signup') {
-        await createUserWithEmailAndPassword(auth, trimmedEmail, password);
-      } else {
-        await signInWithEmailAndPassword(auth, trimmedEmail, password);
-      }
+      const signedInUser =
+        authMode === 'signup'
+          ? await signUpWithEmail(trimmedEmail, password)
+          : await logInWithEmail(trimmedEmail, password);
+      onAuthSuccess?.(signedInUser);
       onNavigate(target === 'personal' ? '/personal/dashboard' : '/business/dashboard');
     } catch (err) {
       setError(toFriendlyAuthError(err, language));
@@ -559,25 +546,8 @@ export const AuthEntryFlow: React.FC<AuthEntryFlowProps> = ({
 
             <p className="mt-3 text-xs text-[var(--aether-muted)]">{t.emptyLedgerNote}</p>
 
-            {/* Primary Firebase Auth provider: Google */}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleGoogleSignIn(screen === 'business_auth' ? 'business' : 'personal')}
-              className="aether-press mt-5 flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface-soft)] px-4 py-2.5 text-sm font-semibold text-[var(--aether-ink)] transition-colors hover:opacity-90 disabled:opacity-60"
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              <span>{t.continueWithGoogle}</span>
-            </button>
-
-            <div className="my-5 flex items-center gap-3 text-[11px] font-medium text-[var(--aether-muted)]">
-              <span className="h-px flex-1 bg-[var(--aether-line)]" />
-              <span>{t.orDivider}</span>
-              <span className="h-px flex-1 bg-[var(--aether-line)]" />
-            </div>
-
             {authMode !== 'reset' && (
-              <div className="mb-5 grid grid-cols-2 border border-[var(--aether-line)]">
+              <div className="mb-5 mt-5 grid grid-cols-2 border border-[var(--aether-line)]">
                 <button
                   type="button"
                   onClick={() => { setAuthMode('login'); setError(''); setNotice(''); }}

@@ -5,7 +5,7 @@ export const en: AppText = {
   heroSupport:
     'One intelligent platform. Two independent financial worlds. Designed for every individual and every business.',
   heroEyebrow: 'Personal · Business · Orli intelligence',
-  footerIsolationNote: 'Firebase Authentication · Isolated Personal & Business schemas',
+  footerIsolationNote: 'Private accounts · Isolated Personal & Business schemas',
   personalEyebrow: '01 · Individual ledger',
   businessEyebrow: '02 · Commercial ledger',
   personalHighlights: 'Simple mode · Budgets · Goals',

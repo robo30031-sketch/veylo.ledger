@@ -1,5 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Loader2, Send, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  RefreshCw,
+  Send,
+  X,
+} from 'lucide-react';
+import { apiFetch, ApiError } from '../lib/authClient';
 import {
   Language,
   OrliMessage,
@@ -20,15 +31,23 @@ interface OrliDrawerProps {
   presetQuestion?: string | null;
   onConsumePreset: () => void;
   onClose: () => void;
-  onPersistMessage: (role: 'user' | 'assistant', text: string, source?: 'gemini' | 'ledger-assistant') => Promise<void>;
+  onPersistMessage: (role: 'user' | 'assistant', text: string, source?: 'groq' | 'ledger-assistant') => Promise<void>;
   onLocalFallback: (question: string) => OrliResponsePayload;
   onConfirmProposal: (entry: OrliProposedEntry) => Promise<void>;
 }
 
+interface LocalDisplayMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  source?: 'groq' | 'ledger-assistant';
+  payload?: OrliResponsePayload;
+}
+
 /**
  * Orli — Aether Intelligence Workspace.
- * Spatial architectural side surface with structured explanation panels,
- * expandable supporting numbers, and truthful confirmation controls.
+ * Renders optimistic session messages immediately so replies never disappear,
+ * surfaces real server/AI errors cleanly with Retry, and keeps history persistence non-blocking.
  */
 export const OrliDrawer: React.FC<OrliDrawerProps> = ({
   open,
@@ -48,78 +67,200 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [liveAvailable, setLiveAvailable] = useState<boolean | null>(null);
-  const [payloads, setPayloads] = useState<Record<string, OrliResponsePayload>>({});
+  const [errorState, setErrorState] = useState<{ message: string; question: string; canFallback: boolean } | null>(null);
+  const [persistenceNotice, setPersistenceNotice] = useState<string>('');
+  const [sessionMessages, setSessionMessages] = useState<LocalDisplayMessage[]>([]);
+  const [payloadsByText, setPayloadsByText] = useState<Record<string, OrliResponsePayload>>({});
   const [expandedDetail, setExpandedDetail] = useState<Record<string, boolean>>({});
   const [pendingProposalKey, setPendingProposalKey] = useState<string | null>(null);
   const [proposalState, setProposalState] = useState<Record<string, 'saved' | 'dismissed'>>({});
   const [proposalError, setProposalError] = useState<string>('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const checkStatus = async () => {
+    try {
+      const r = await fetch('/api/orli/status');
+      if (!r.ok) {
+        setLiveAvailable(false);
+        return false;
+      }
+      const d = (await r.json()) as { liveAiAvailable?: boolean };
+      const ok = Boolean(d.liveAiAvailable);
+      setLiveAvailable(ok);
+      return ok;
+    } catch {
+      setLiveAvailable(false);
+      return false;
+    }
+  };
+
   useEffect(() => {
-    let active = true;
-    fetch('/api/orli/status')
-      .then((r) => (r.ok ? r.json() : { liveAiAvailable: false }))
-      .then((d) => {
-        if (active) setLiveAvailable(Boolean(d.liveAiAvailable));
-      })
-      .catch(() => {
-        if (active) setLiveAvailable(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (open && liveAvailable !== true) {
+      void checkStatus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Merge persisted messages with optimistic session messages without duplicating
+  const displayMessages = useMemo<LocalDisplayMessage[]>(() => {
+    const merged: LocalDisplayMessage[] = messages.map((m) => ({
+      id: m.id,
+      role: m.role,
+      text: m.text,
+      source: m.source,
+      payload: payloadsByText[m.text],
+    }));
+
+    for (const local of sessionMessages) {
+      const exists = merged.some(
+        (m) => m.id === local.id || (m.role === local.role && m.text.trim() === local.text.trim())
+      );
+      if (!exists) {
+        merged.push(local);
+      } else if (local.payload) {
+        const idx = merged.findIndex(
+          (m) => m.role === local.role && m.text.trim() === local.text.trim()
+        );
+        if (idx >= 0 && !merged[idx].payload) {
+          merged[idx] = { ...merged[idx], payload: local.payload };
+        }
+      }
+    }
+    return merged;
+  }, [messages, sessionMessages, payloadsByText]);
 
   useEffect(() => {
     scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, loading]);
+  }, [displayMessages.length, loading, errorState]);
 
-  const askQuestion = async (raw: string) => {
+  const appendLocalMessage = (msg: LocalDisplayMessage) => {
+    setSessionMessages((prev) => [...prev, msg]);
+    if (msg.payload) {
+      setPayloadsByText((prev) => ({ ...prev, [msg.text]: msg.payload! }));
+    }
+  };
+
+  const persistSafely = async (
+    role: 'user' | 'assistant',
+    text: string,
+    source?: 'groq' | 'ledger-assistant'
+  ) => {
+    const safeText = text.trim();
+    if (!safeText) return;
+    try {
+      await onPersistMessage(role, safeText.slice(0, 4000), source);
+      setPersistenceNotice('');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('verified')) {
+        setPersistenceNotice('Messages are shown for this session. Verify your email to save chat history.');
+      } else {
+        setPersistenceNotice('Messages are shown for this session (could not save history right now).');
+      }
+    }
+  };
+
+  const useLocalSummary = (question: string) => {
+    setErrorState(null);
+    const payload = onLocalFallback(question);
+    const id = `local_a_${Date.now()}`;
+    appendLocalMessage({
+      id,
+      role: 'assistant',
+      text: payload.answer,
+      source: 'ledger-assistant',
+      payload,
+    });
+    void persistSafely('assistant', payload.answer, 'ledger-assistant');
+  };
+
+  const askQuestion = async (raw: string, options?: { skipUserAppend?: boolean }) => {
     const question = raw.trim();
     if (!question || loading) return;
     setInput('');
+    setErrorState(null);
     setProposalError('');
     setLoading(true);
-    try {
-      await onPersistMessage('user', question);
-    } catch {
-      // Keep UI responsive even if saving history fails
+
+    if (!options?.skipUserAppend) {
+      const userId = `local_u_${Date.now()}`;
+      appendLocalMessage({ id: userId, role: 'user', text: question });
+      void persistSafely('user', question);
     }
 
-    let source: 'gemini' | 'ledger-assistant' = 'ledger-assistant';
-    let payload: OrliResponsePayload;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 35000);
 
-    if (liveAvailable) {
-      try {
-        const res = await fetch('/api/orli/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            workspace,
+    try {
+      // Only skip the backend if /api/orli/status explicitly confirmed no key is configured.
+      if (liveAvailable === false) {
+        const availableNow = await checkStatus();
+        if (!availableNow) {
+          setErrorState({
+            message: 'Live Groq AI is not configured on the server. Add GROQ_API_KEY in Settings > Secrets.',
             question,
-            language,
-            history: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
-            contextSummary,
-          }),
-        });
-        if (!res.ok) throw new Error('upstream_unavailable');
-        const data = await res.json();
-        source = 'gemini';
-        payload = data.payload as OrliResponsePayload;
-      } catch {
-        payload = onLocalFallback(question);
+            canFallback: true,
+          });
+          return;
+        }
       }
-    } else {
-      payload = onLocalFallback(question);
-    }
 
-    setPayloads((prev) => ({ ...prev, [payload.answer]: payload }));
-    try {
-      await onPersistMessage('assistant', payload.answer, source);
-    } catch {
-      // Keep UI responsive
+      const historyPayload = displayMessages.slice(-6).map((m) => ({ role: m.role, text: m.text }));
+      const data = await apiFetch<{
+        source?: string;
+        error?: string;
+        message?: string;
+        payload?: OrliResponsePayload;
+      }>('/api/orli/chat', {
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({
+          workspace,
+          question,
+          language,
+          history: historyPayload,
+          contextSummary,
+        }),
+      });
+
+      if (!data.payload || typeof data.payload.answer !== 'string' || !data.payload.answer.trim()) {
+        setErrorState({
+          message: data.message || 'AI service returned an empty response. Please retry.',
+          question,
+          canFallback: true,
+        });
+        return;
+      }
+
+      setLiveAvailable(true);
+      const payload = data.payload;
+      const assistantId = `local_a_${Date.now()}`;
+      appendLocalMessage({
+        id: assistantId,
+        role: 'assistant',
+        text: payload.answer,
+        source: 'groq',
+        payload,
+      });
+      void persistSafely('assistant', payload.answer, 'groq');
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'GROQ_NOT_CONFIGURED') {
+        setLiveAvailable(false);
+      }
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      setErrorState({
+        message: isAbort
+          ? 'Orli timed out waiting for a response. Please try again.'
+          : err instanceof Error
+            ? err.message
+            : 'Unable to reach Orli right now. Check your connection and retry.',
+        question,
+        canFallback: true,
+      });
+    } finally {
+      window.clearTimeout(timeoutId);
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -159,7 +300,7 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
                 Orli
               </h2>
               <p className="text-[11px] text-[var(--aether-muted)]">
-                {workspaceLabel} · {liveAvailable ? 'Gemini AI' : 'Ledger assistant'}
+                {workspaceLabel} · {liveAvailable === false ? 'Groq setup needed' : 'Groq AI'}
               </p>
             </div>
           </div>
@@ -173,9 +314,16 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
           </button>
         </div>
 
-        {/* Structured Intelligence Feed (no generic rounded chat bubbles) */}
+        {/* Non-blocking persistence notice */}
+        {persistenceNotice && (
+          <div className="border-b border-[var(--aether-line)] bg-[var(--aether-surface-soft)] px-6 py-2 text-[11px] text-[var(--aether-muted)]">
+            {persistenceNotice}
+          </div>
+        )}
+
+        {/* Structured Intelligence Feed */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
-          {messages.length === 0 ? (
+          {displayMessages.length === 0 ? (
             <div className="space-y-6">
               <div>
                 <p className={`text-xs font-medium ${accentText}`}>Scoped intelligence</p>
@@ -194,10 +342,10 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
                       key={s}
                       type="button"
                       onClick={() => void askQuestion(s)}
-                      className="group flex w-full items-center justify-between gap-3 py-3 text-left text-[13px] font-medium text-[var(--aether-ink)] transition-colors hover:opacity-80"
+                      className="group flex w-full items-center justify-between gap-3 py-3 text-start text-[13px] font-medium text-[var(--aether-ink)] transition-colors hover:opacity-80"
                     >
                       <span>{s}</span>
-                      <ArrowUpRight className={`h-4 w-4 shrink-0 ${accentText} opacity-60 transition-opacity group-hover:opacity-100`} />
+                      <ArrowUpRight className={`h-4 w-4 shrink-0 ${accentText} opacity-60 transition-opacity group-hover:opacity-100 rtl:-scale-x-100`} />
                     </button>
                   ))}
                 </div>
@@ -205,8 +353,8 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-[var(--aether-line)]">
-              {messages.map((m, idx) => {
-                const p = m.role === 'assistant' ? payloads[m.text] : undefined;
+              {displayMessages.map((m, idx) => {
+                const p = m.role === 'assistant' ? m.payload : undefined;
                 const pKey = `${m.id}_${idx}`;
                 const pStatus = proposalState[pKey];
                 const hasBreakdown = Boolean(p && (p.facts.length > 0 || p.estimates.length > 0));
@@ -229,7 +377,7 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
                       <span className={`text-[11px] font-semibold ${accentText}`}>Orli</span>
                       {m.source && (
                         <span className="text-[11px] text-[var(--aether-muted)]">
-                          {m.source === 'gemini' ? 'Gemini AI' : 'Ledger-based'}
+                          {m.source === 'groq' ? 'Groq AI' : 'Ledger summary'}
                         </span>
                       )}
                     </div>
@@ -358,6 +506,44 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
               <span>Analyzing {workspaceLabel} records...</span>
             </div>
           )}
+
+          {errorState && !loading && (
+            <div
+              role="alert"
+              className="mt-4 rounded-sm border border-red-500/35 bg-red-500/10 p-4 text-xs"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500 dark:text-red-400" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="font-semibold text-red-700 dark:text-red-300">
+                    Unable to get an AI response
+                  </p>
+                  <p className="leading-relaxed text-red-700/90 dark:text-red-200/90">
+                    {errorState.message}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void askQuestion(errorState.question, { skipUserAppend: true })}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-sm bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" /> Retry
+                    </button>
+                    {errorState.canFallback && (
+                      <button
+                        type="button"
+                        onClick={() => useLocalSummary(errorState.question)}
+                        className="min-h-[34px] rounded-sm border border-[var(--aether-line-strong)] bg-[var(--aether-surface)] px-3 text-xs font-medium text-[var(--aether-ink)] hover:opacity-90"
+                      >
+                        Use ledger summary
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div ref={scrollRef} />
         </div>
 
@@ -383,7 +569,7 @@ export const OrliDrawer: React.FC<OrliDrawerProps> = ({
               aria-label="Send message to Orli"
               className={`aether-press flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-sm disabled:opacity-40 ${accentBtn}`}
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4 rtl:rotate-180" />
             </button>
           </div>
         </form>

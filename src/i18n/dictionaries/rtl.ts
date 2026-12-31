@@ -5,7 +5,7 @@ export const ar: AppText = {
   heroSupport:
     'منصة ذكية واحدة. عالمان ماليان مستقلان. مصممة لكل فرد ولكل عمل تجاري.',
   heroEyebrow: 'شخصي · أعمال · ذكاء أورلي',
-  footerIsolationNote: 'مصادقة Firebase · قواعد بيانات منفصلة تماماً للشخصي والأعمال',
+  footerIsolationNote: 'حسابات خاصة · قواعد بيانات منفصلة تماماً للشخصي والأعمال',
   personalEyebrow: '01 · السجل الشخصي',
   businessEyebrow: '02 · السجل التجاري',
   personalHighlights: 'الوضع البسيط · الميزانيات · الأهداف',
@@ -121,7 +121,7 @@ export const he: AppText = {
   heroSupport:
     'פלטפורמה חכמה אחת. שני עולמות פיננסיים עצמאיים. מעוצבת לכל אדם ולכל עסק.',
   heroEyebrow: 'אישי · עסקי · בינת אורלי',
-  footerIsolationNote: 'אימות Firebase · הפרדה מלאה בין נתונים אישיים לעסקיים',
+  footerIsolationNote: 'חשבונות פרטיים · הפרדה מלאה בין נתונים אישיים לעסקיים',
   personalEyebrow: '01 · ספר אישי',
   businessEyebrow: '02 · ספר עסקי',
   personalHighlights: 'מצב פשוט · תקציבים · יעדים',
